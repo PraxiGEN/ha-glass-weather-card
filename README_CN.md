@@ -32,7 +32,7 @@
 
 1. 打开 Home Assistant，进入**设置 > 市场**（更早版本为 HACS 面板）。
 2. 点击右上角 **⋮ > 添加自定义仓库**（Custom repositories）。
-3. 填入仓库链接 `https://github.com/PraxiGEN/ha-glass-weather-card`，类型选 **Dashboard**（旧版 HACS 显示为 **Plugin** 或 **Lovelace**），点击**添加**。
+3. 填入仓库链接 `https://github.com/PraxiGEN/ha-glass-weather-card`，类型选 **Dashboard**，点击**添加**。
 4. 搜索 **Glass Weather Card**，进入详情页点击**安装**。
 
 > 收录进默认市场后可直接搜索安装，无需手动添加仓库。
