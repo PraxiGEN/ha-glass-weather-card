@@ -13,20 +13,6 @@ body:
     validations:
       required: true
 
-
-  - type: textarea
-    id: reproduce
-    attributes:
-      label: Steps to reproduce / 复现步骤
-      description: |
-        Describe how to reproduce the issue.
-        描述如何复现问题。
-      placeholder: |
-        1. Add card...
-        2. Configure card...
-        3. See error...
-
-
   - type: input
     id: ha_version
     attributes:
