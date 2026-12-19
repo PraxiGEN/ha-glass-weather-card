@@ -4,7 +4,7 @@
 
 [![Release](https://img.shields.io/github/v/release/PraxiGEN/ha-glass-weather-card)](https://github.com/PraxiGEN/ha-glass-weather-card/releases)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/PraxiGEN/ha-glass-weather-card/blob/main/LICENSE)
-[![Marketplace](https://img.shields.io/badge/Marketplace-Available-blue.svg)](https://www.hacs.xyz/docs/marketplace/)
+[![HACS](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://www.hacs.xyz/docs/faq/custom_repositories/)
 
 ## 一款液态玻璃（Liquid Glass）风格的 Home Assistant Lovelace 天气卡片。
 
@@ -28,13 +28,14 @@
 
 > 自 Home Assistant **2026.11** 起，HACS 已内置为系统自带的 **市场（Marketplace）**，位于 **设置 > 市场**；更早版本请先独立安装 [HACS](https://www.hacs.xyz/)。
 
-[![在 Home Assistant 市场中打开 Glass Weather Card。](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=PraxiGEN&repository=ha-glass-weather-card&category=plugin)
+卡片目前**尚未收录进 HACS 默认市场**，需先通过仓库链接添加为自定义仓库，之后即可像常规卡片一样搜索安装：
 
-或者手动操作：
+1. 打开 Home Assistant，进入**设置 > 市场**（更早版本为 HACS 面板）。
+2. 点击右上角 **⋮ > 添加自定义仓库**（Custom repositories）。
+3. 填入仓库链接 `https://github.com/PraxiGEN/ha-glass-weather-card`，类型选 **Dashboard**（旧版 HACS 显示为 **Plugin** 或 **Lovelace**），点击**添加**。
+4. 搜索 **Glass Weather Card**，进入详情页点击**安装**。
 
-1. 打开 Home Assistant，进入**设置 > 市场**。
-2. 搜索 **Glass Weather Card**。
-3. 进入详情页，点击**安装**。
+> 收录进默认市场后可直接搜索安装，无需手动添加仓库。
 
 ### 手动安装
 
