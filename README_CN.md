@@ -7,7 +7,6 @@
 [![Release](https://img.shields.io/github/v/release/PraxiGEN/ha-glass-weather-card)](https://github.com/PraxiGEN/ha-glass-weather-card/releases)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/PraxiGEN/ha-glass-weather-card/blob/main/LICENSE)
 [![Marketplace](https://img.shields.io/badge/Marketplace-Available-blue.svg)](https://www.hacs.xyz/docs/marketplace/)
-[![Home Assistant 2026.9.0 or newer](https://img.shields.io/badge/Home%20Assistant-2026.9.0%2B-41bdf5.svg)](https://spook.boo/installation)
 
 <img src="img/Glass-宽版-深色.jpeg" alt="Home Assistant 仪表盘上的 Glass Weather Card（宽版深色）" width="100%">
 
@@ -28,8 +27,6 @@
 
 ## 📦 安装
 
-你需要 **Home Assistant 2026.9.0** 或更高版本。
-
 ### 通过市场安装（推荐）
 
 > 自 Home Assistant **2026.11** 起，HACS 已内置为系统自带的 **市场（Marketplace）**，位于 **设置 > 市场**；更早版本请先独立安装 [HACS](https://www.hacs.xyz/)。
@@ -41,7 +38,16 @@
 1. 打开 Home Assistant，进入**设置 > 市场**。
 2. 搜索 **Glass Weather Card**。
 3. 进入详情页，点击**安装**。
-4. 在 Lovelace 仪表盘添加卡片，选择 **Glass Weather Card**（`custom:glass-weather-card`），并指定天气实体。
+
+### 手动安装
+
+1. 从 [Release](https://github.com/PraxiGEN/ha-glass-weather-card/releases) 下载 `glass-weather-card.js`。
+2. 将文件复制到 Home Assistant 配置目录（`<config>`）下的 `www/` 文件夹；若不存在请先创建。
+3. [添加资源引用](https://my.home-assistant.io/redirect/lovelace_resources/)：进入 **设置 > 仪表盘 > ⋮ > 资源**，点击 **+ 添加资源**，URL 填 `/local/glass-weather-card.js?v=1.0.0`，资源类型选 **JavaScript Module**。
+
+### 添加卡片
+
+在 Lovelace 仪表盘添加卡片，选择 **Glass Weather Card**（`custom:glass-weather-card`），并指定天气实体。
 
 > 安装或更新后仅在 Home Assistant 提示时重载前端或重启。
 
