@@ -26,7 +26,7 @@ jobs:
         with:
           fetch-depth: 0 # 必须获取历史记录以比对标签
 
-      # 版本号严格递增比较（与 ha_qweather_pro 发版习惯一致）
+      # 版本号严格递增比较
       - name: Version Increment Check
         id: check_version
         shell: bash
