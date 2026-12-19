@@ -1,0 +1,21 @@
+{
+  "name": "glass-weather-card",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Liquid Glass weather card for Home Assistant.",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "CARD_BUNDLE=../dist/glass-weather-card.js node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "lit": "^3.3.3"
+  },
+  "devDependencies": {
+    "@happy-dom/global-registrator": "^21.0.4",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
+    "typescript": "^7.1.2"
+  }
+}
