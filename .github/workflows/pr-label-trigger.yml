@@ -2,7 +2,7 @@ name: PR Label Trigger
 
 on:
   pull_request:
-    types: [opened, edited, synchronize]
+    types: [opened, edited, synchronize, reopened, ready_for_review]
 
 permissions: {}
 
