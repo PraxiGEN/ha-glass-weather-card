@@ -8,7 +8,7 @@
 
 ## 一款液态玻璃（Liquid Glass）风格的 Home Assistant Lovelace 天气卡片。
 
-适用于任意 Home Assistant `weather` 实体；以独立 TypeScript + Lit 包重新实现，无第三方图表库依赖。
+适用于任意 Home Assistant `weather` 实体；搭配 QWeather Pro（`qweather_pro`）时还可读取预警、降水简报、生活指数与空气质量，并支持多地点一键切换。以独立 TypeScript + Lit 包重新实现，无第三方图表库依赖。
 
 <a href="img/Glass-窄版-白背景.jpeg"><img src="img/Glass-窄版-白背景.jpeg" alt="Glass Weather Card，窄版浅色" width="240"></a> <a href="img/Glass-窄版-背景.jpeg"><img src="img/Glass-窄版-背景.jpeg" alt="Glass Weather Card，窄版天气背景" width="240"></a> <a href="img/Glass-宽版-深色.jpeg"><img src="img/Glass-宽版-深色.jpeg" alt="Glass Weather Card，宽版深色" width="480"></a>
 
@@ -16,11 +16,12 @@
 
 - 🥂 **液态玻璃风格**：磨砂玻璃质感，外观默认跟随 HA 主题（可强制浅色 / 深色），可选开启 Flatwhite 页面背景。
 - 📐 **宽 / 窄自适应**：宽版铺展生活指数与详情区，窄版自动收拢为紧凑布局。
-- 🕐 **逐小时条**：展示当前及未来 10 小时的温度与天气图标，降水量达到 0.2 mm 才显示雨量。
-- 📊 **6 日温度区间条**：一周高低温共用同一刻度横排对比，冷暖一目了然，并标记「当前」。
+- 🕐 **逐小时条**：默认展示当前及未来 10 小时；QWeather Pro 提供超过 24 小时数据时可按 10 / 24 / 48 / 72 / 168 小时切换。降水量达到 0.2 mm 才显示雨量。
+- 📊 **每日温度区间条**：默认 6 天，集成提供 10 天数据时可按 6 / 10 天切换；10 天列表在前 6 行高度内滚动并渐隐。高低温共用同一刻度横排对比，并标记「当前」。
 - ⚠️ **预警与降水简报**：生效预警、未来两小时降水简报以两字胶囊呈现，无数据时自动隐藏；点击弹出完整详情。
-- 🌤️ **生活指数条**：宽版底部固定展示 3 项生活指数，点击弹窗查看全部指数。
-- 🛠️ **可视化编辑器**：添加卡片时可选择天气实体、外观模式、背景与空气质量关联实体。
+- 🌤️ **生活指数条**：宽版底部单行展示 4 项生活指数，点击弹窗查看全部指数。
+- 🎛️ **温度右侧控件**：QWeather Pro 多地点时提供地点胶囊，一键切换地点且不重建卡片；小时 / 每日数量胶囊按实体记忆选择。通用天气实体自动隐藏。
+- 🛠️ **可视化编辑器**：添加卡片时可选择天气实体、详情样式、外观模式、页面背景与效果。
 
 ## 📦 安装
 
@@ -41,7 +42,7 @@
 
 1. 从 [Release](https://github.com/PraxiGEN/ha-glass-weather-card/releases) 下载 `glass-weather-card.js`。
 2. 将文件复制到 Home Assistant 配置目录（`<config>`）下的 `www/` 文件夹；若不存在请先创建。
-3. [添加资源引用](https://my.home-assistant.io/redirect/lovelace_resources/)：进入 **设置 > 仪表盘 > ⋮ > 资源**，点击 **+ 添加资源**，URL 填 `/local/glass-weather-card.js?v=1.0.0`，资源类型选 **JavaScript Module**。
+3. [添加资源引用](https://my.home-assistant.io/redirect/lovelace_resources/)：进入 **设置 > 仪表盘 > ⋮ > 资源**，点击 **+ 添加资源**，URL 填 `/local/glass-weather-card.js?v=1.1.0`，资源类型选 **JavaScript Module**。
 
 ### 添加卡片
 
@@ -68,11 +69,11 @@ air_quality_entity: sensor.forecast_home_air_quality  # 可选
 | `appearance` | `auto`（默认）、`light`、`dark` | 跟随 Home Assistant 主题，或强制浅色 / 深色 |
 | `effects` | `full`（默认）、`reduced` | `reduced` 关闭模糊与多层阴影，适合性能较弱的设备 |
 | `backdrop` | `stone`、`coffee`、`sky`、`weather` | 可选的页面背景（玻璃后方）；不填则无背景，`weather` 随天气状况与时间变化 |
-| `air_quality_entity` | `sensor.*` | 可选空气质量传感器；不填时自动识别配套传感器 `sensor.<base>_air_quality` / `sensor.<base>_aqi` |
+| `air_quality_entity` | `sensor.*` | 可选空气质量传感器，仅作为 AQI 回退（QWeather Pro 优先使用服务数据）；仅支持 YAML，编辑器不再提供，也不再自动识别配套传感器 |
 | `details_style` | `auto`（默认）、`tiles`、`capsules` | `auto` 在容器宽度 ≤640 px 时用胶囊，宽版用 2×2 磁贴；可强制其一 |
 | `name` | 字符串 | 兼容旧配置保留，卡片不显示标题 |
 
-卡片通过 `weather.get_forecasts` 读取预报；气象预警、降水简报与生活指数来自配套传感器（如 QWeather Pro），其他集成缺少相应数据时自动隐藏这些区块。
+天气预报通过 `weather.get_forecasts` 读取；使用 QWeather Pro 实体时，气象预警、降水简报、生活指数与空气质量通过 `qweather_pro.get_weather` 服务读取，其他集成缺少相应数据时自动隐藏这些区块。空气质量其次使用 `air_quality_entity` 指定的传感器。
 
 ## 🔗 更多
 
