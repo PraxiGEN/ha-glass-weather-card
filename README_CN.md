@@ -12,7 +12,7 @@
 
 | 通用（窄版） | 和风（窄版） | 和风（宽版·深色） |
 | --- | --- | --- |
-| <a href="img/通用-窄版-天气.jpeg"><img src="img/通用-窄版-天气.jpeg" alt="Glass Weather Card，通用天气实体窄版" width="240"></a> | <a href="img/Glass-窄版-和风.jpeg"><img src="img/Glass-窄版-和风.jpeg" alt="Glass Weather Card，窄版和风天气" width="240"></a> | <a href="img/Glass-宽版-深色.jpeg"><img src="img/Glass-宽版-深色.jpeg" alt="Glass Weather Card，宽版深色" width="240"></a> |
+| <a href="img/通用-窄版-天气.jpeg"><img src="img/通用-窄版-天气.jpeg" alt="Glass Weather Card，通用天气实体窄版" width="170"></a> | <a href="img/Glass-窄版-和风.jpeg"><img src="img/Glass-窄版-和风.jpeg" alt="Glass Weather Card，窄版和风天气" width="170"></a> | <a href="img/Glass-宽版-深色.jpeg"><img src="img/Glass-宽版-深色.jpeg" alt="Glass Weather Card，宽版深色" width="480"></a> |
 
 ## ✨ 核心特性
 
