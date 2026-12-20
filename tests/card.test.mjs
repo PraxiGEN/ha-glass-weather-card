@@ -1561,6 +1561,9 @@ test('place picker: qweather_pro locations switch the entity shown and persist p
   assert.equal(pickers.length, 3);
   assert.deepEqual(pickers.map((p) => p.classList.contains('place-picker') ? 'place' : p.classList.contains('days-picker') ? 'days' : 'hours'), ['place', 'hours', 'days'], 'top to bottom: place, hours, days');
   assert.equal(q(root, '.place-picker .count-chip').textContent.trim(), '深圳');
+  assert.equal(q(root, '.place-picker .count-chip').getAttribute('title'), '切换和风天气位置');
+  assert.equal(q(root, '.hours-picker .count-chip').getAttribute('title'), '选择显示的小时数', 'count chips expose a hover hint');
+  assert.equal(q(root, '.days-picker .count-chip').getAttribute('title'), '选择显示的天数');
 
   q(root, '.place-picker .count-chip').click();
   await settle(card);
