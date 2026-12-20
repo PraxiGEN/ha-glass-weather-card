@@ -2,7 +2,6 @@ import { LitElement, html } from 'lit';
 import type { Hass } from './types';
 import { normalizeDetailsStyle, type WeatherConfig } from './glass-weather-card';
 import { hasMessage, tr } from './i18n';
-import { resolveAirQualityEntity } from './air-quality';
 
 /** Visual editor for the weather card, built on Home Assistant's ha-form (like core cards). */
 export class GlassWeatherCardEditor extends LitElement {
@@ -30,16 +29,9 @@ export class GlassWeatherCardEditor extends LitElement {
     return tr(this.locale, key);
   }
 
-  /** The companion sensor the card picks automatically when no sensor is configured. */
-  private autoAirQuality() {
-    return resolveAirQualityEntity(this._config.entity, undefined, this._hass);
-  }
-
   private data() {
     return {
       entity: this._config.entity,
-      // Show the auto-detected sensor too, so the field never looks empty while the card uses one.
-      air_quality_entity: this._config.air_quality_entity ?? this.autoAirQuality() ?? '',
       details_style: normalizeDetailsStyle(this._config.details_style),
       appearance: this._config.appearance ?? 'auto',
       backdrop: this._config.backdrop ?? 'none',
@@ -56,7 +48,6 @@ export class GlassWeatherCardEditor extends LitElement {
   private schema() {
     return [
       { name: 'entity', required: true, selector: { entity: { domain: 'weather' } } },
-      { name: 'air_quality_entity', selector: { entity: { domain: 'sensor' } } },
       {
         name: 'details_style',
         selector: {
@@ -120,11 +111,6 @@ export class GlassWeatherCardEditor extends LitElement {
     // etc.) makes Home Assistant crash its card preview with
     // "Cannot read properties of undefined (reading 'startsWith')".
     const config: WeatherConfig = { ...this._config, entity: String(value.entity ?? '') };
-    const pickedAqi = value.air_quality_entity ? String(value.air_quality_entity) : '';
-    // Keep an explicit pick, but do not freeze the auto-detected sensor into the config:
-    // it was only displayed so the field reflects what the card uses.
-    if (pickedAqi && (this._config.air_quality_entity || pickedAqi !== this.autoAirQuality())) config.air_quality_entity = pickedAqi;
-    else delete config.air_quality_entity;
     if (value.details_style && value.details_style !== 'auto') config.details_style = value.details_style as WeatherConfig['details_style'];
     else delete config.details_style;
     if (value.appearance && value.appearance !== 'auto') config.appearance = value.appearance as WeatherConfig['appearance'];
