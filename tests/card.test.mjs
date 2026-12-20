@@ -1259,7 +1259,11 @@ test('life: qweather_pro indices fill the wide footer strip and open the detail 
     return_response: true,
   });
   assert.ok(calls.some((c) => c.domain === 'qweather_pro' && c.service_data.keys.includes('warning')), 'warnings use the fast call');
-  assert.equal(q(root, '.count-picker'), null, 'only one workable choice per block means no picker is rendered');
+  const pills = qa(root, '.now-controls .count-chip');
+  assert.equal(pills.length, 2, 'qweather_pro keeps the count pills even when no alternative exists');
+  assert.deepEqual(pills.map((p) => p.textContent.trim()), ['10h', '6d']);
+  assert.ok(pills.every((p) => p.tagName === 'BUTTON'), 'count pills stay clickable controls');
+  assert.equal(q(root, '.count-menu'), null);
   assert.equal(q(root, '.weather').classList.contains('has-life'), true);
   assert.ok(q(root, '.aside .life'));
   assert.equal(q(root, '.aside .life').getAttribute('aria-label'), 'Life indices');
@@ -1424,14 +1428,14 @@ test('facts: precipitation briefing is decided by numeric readings, not summary 
 // ---------------------------------------------------------------- service-backed extras & pickers
 
 /** 48 hourly / 10 daily rows by default — enough for the 48h picker choice. */
-function longForecastCalls(hours = 48) {
+function longForecastCalls(hours = 48, days = 10) {
   const hourly = Array.from({ length: hours }, (_, i) => ({
     datetime: iso(now.getTime() + i * HOUR),
     condition: 'sunny',
     temperature: 10 + i,
     precipitation: i === 3 ? 0.6 : 0,
   }));
-  const daily = Array.from({ length: 10 }, (_, i) => ({
+  const daily = Array.from({ length: days }, (_, i) => ({
     datetime: iso(now.getTime() + i * 24 * HOUR),
     condition: 'sunny',
     templow: 5 + i,
@@ -1478,12 +1482,48 @@ test('pickers: qweather_pro only, options filtered by real data, counts persist 
   globalThis.localStorage.clear();
 });
 
-test('pickers: hourly picker hides until the integration exposes 48h or more', async () => {
+test('pickers: hourly pill stays with only 24 hourly rows and offers just 10h and 24h', async () => {
   globalThis.localStorage.clear();
-  const { root } = await mount({ entity: 'weather.home' }, { callWS: longForecastCalls(24) });
-  assert.equal(q(root, '.hours-picker'), null, 'no 48h/72h/168h -> no hourly picker');
+  const { root, card } = await mount({ entity: 'weather.home' }, { callWS: longForecastCalls(24) });
+  assert.ok(q(root, '.hours-picker'), 'the hourly pill never disappears for qweather_pro');
   assert.equal(qa(root, '.hour').length, 10, 'default 10 hours still shown');
   assert.ok(q(root, '.days-picker'), 'day picker remains when ten days exist');
+  assert.equal(q(root, '.count-menu'), null, 'menus stay closed until a pill is clicked');
+  q(root, '.hours-picker .count-chip').click();
+  await settle(card);
+  assert.deepEqual(qa(root, '.hours-picker .count-menu button').map((b) => b.textContent.trim()), ['10h', '24h'], 'choices follow the rows actually available');
+  globalThis.localStorage.clear();
+});
+
+test('pickers: days follow the data — 3 rows show 3d, 7 rows cap to the only 6d choice', async () => {
+  globalThis.localStorage.clear();
+  const three = await mount({ entity: 'weather.home' }, { callWS: longForecastCalls(48, 3) });
+  assert.equal(qa(three.root, '.day').length, 3, 'three available days are all shown');
+  const days3 = q(three.root, '.days-picker .count-chip');
+  assert.equal(days3.textContent.trim(), '3d');
+  assert.equal(days3.tagName, 'SPAN');
+  assert.equal(days3.classList.contains('static'), true);
+  assert.equal(q(three.root, '.days-picker button'), null, 'no supported choice means no menu');
+  assert.equal(q(three.root, '.days').style.maxHeight, '', 'three rows never need a scroll viewport');
+
+  const seven = await mount({ entity: 'weather.home' }, { callWS: longForecastCalls(48, 7) });
+  assert.equal(qa(seven.root, '.day').length, 6, 'seven available days still show six');
+  assert.equal(q(seven.root, '.days').style.maxHeight, '', 'six rows fit the viewport without scrolling');
+  const days7 = q(seven.root, '.days-picker .count-chip');
+  assert.equal(days7.tagName, 'BUTTON');
+  assert.equal(days7.textContent.trim(), '6d');
+  days7.click();
+  await settle(seven.card);
+  assert.deepEqual(qa(seven.root, '.days-picker .count-menu button').map((b) => b.textContent.trim()), ['6d'], 'only 6d is offered when seven days are the maximum');
+  globalThis.localStorage.clear();
+});
+
+test('pickers: a stored 10d falls back to 6d when the data only has seven days', async () => {
+  globalThis.localStorage.clear();
+  globalThis.localStorage.setItem('glass-weather-card:days:weather.home', '10');
+  const { root } = await mount({ entity: 'weather.home' }, { callWS: longForecastCalls(48, 7) });
+  assert.equal(qa(root, '.day').length, 6);
+  assert.equal(q(root, '.days-picker .count-chip').textContent.trim(), '6d');
   globalThis.localStorage.clear();
 });
 
@@ -1662,7 +1702,7 @@ test('place switch: the card stays in place and only its content is refreshed', 
   globalThis.localStorage.clear();
 });
 
-test('place picker: hidden for a single qweather location and for generic weather entities', async () => {
+test('pickers: stay visible for a single qweather location; generic weather entities render none', async () => {
   globalThis.localStorage.clear();
   const SZ = 'weather.qweather_pro_shen_zhen_weather';
   const one = {
@@ -1670,7 +1710,17 @@ test('place picker: hidden for a single qweather location and for generic weathe
     entities: { [SZ]: { platform: 'qweather_pro', device_id: 'dev-sz' } },
   };
   const { root } = await mount({ entity: SZ }, one);
-  assert.equal(q(root, '.place-picker'), null, 'a single qweather location has nothing to switch');
+  const placeChip = q(root, '.place-picker .count-chip');
+  assert.ok(placeChip, 'the place pill stays for a single qweather location');
+  assert.equal(placeChip.tagName, 'SPAN');
+  assert.equal(placeChip.classList.contains('static'), true);
+  assert.equal(placeChip.textContent.trim(), '深圳');
+  assert.equal(q(root, '.place-picker button'), null, 'no place options means no switcher button');
+  assert.equal(qa(root, '.now-controls .count-picker').length, 3, 'place, hours and days pills are always present for qweather_pro');
+  assert.equal(q(root, '.hours-picker .count-chip').textContent.trim(), '10h');
+  assert.equal(q(root, '.days-picker .count-chip').textContent.trim(), '6d');
+  assert.equal(q(root, '.hours-picker .count-chip').tagName, 'BUTTON', 'hour pill stays a picker button');
+  assert.equal(q(root, '.days-picker .count-chip').tagName, 'BUTTON', 'day pill stays a picker button');
 
   const generic = await mount({ entity: 'weather.home' }, { entities: { 'weather.home': { platform: 'met', device_id: 'dev-met' } } });
   assert.equal(q(generic.root, '.now-controls'), null, 'generic entities render no controls column');
