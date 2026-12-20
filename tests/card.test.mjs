@@ -442,7 +442,7 @@ test('editor keeps the card type and other keys when a field changes', async () 
   });
 });
 
-test('details: extra condition tiles and an explicitly configured air-quality sensor', async () => {
+test('details: extra condition tiles and service AQI', async () => {
   const { hass } = makeHass();
   hass.states['weather.home'].attributes = {
     ...hass.states['weather.home'].attributes,
@@ -452,12 +452,10 @@ test('details: extra condition tiles and an explicitly configured air-quality se
     visibility: 12,
     visibility_unit: 'km',
   };
-  hass.states['sensor.home_air_quality'] = {
-    entity_id: 'sensor.home_air_quality',
-    state: '优',
-    attributes: { aqi_value: 48, aqi_level: '1', pm2p5: '23.0 μg/m³' },
-  };
-  const { root } = await mount({ entity: 'weather.home', air_quality_entity: 'sensor.home_air_quality' }, { states: hass.states });
+  const { root } = await mount({ entity: 'weather.home' }, {
+    states: hass.states,
+    service: { aqi: { aqi: 48, level: '1', pm2p5: '23.0 μg/m³' } },
+  });
   const tiles = qa(root, '.detail');
   assert.equal(tiles.length, 4);
   assert.ok(tiles[0].classList.contains('aqi'));
@@ -535,20 +533,22 @@ test('aside is omitted when the entity has no sun data', async () => {
   assert.equal(q(root, '.aside'), null);
 });
 
-test('details: explicit air_quality_entity with a numeric HA sensor', async () => {
+test('AQI ignores sensors and an air_quality_entity config without service data', async () => {
   const { hass } = makeHass();
   hass.states['sensor.living_room_aqi'] = {
     entity_id: 'sensor.living_room_aqi',
     state: '75',
-    attributes: {},
+    attributes: { aqi_value: 75 },
   };
   const { root } = await mount({ entity: 'weather.home', air_quality_entity: 'sensor.living_room_aqi' }, { states: hass.states });
-  const tile = q(root, '.detail.aqi');
-  assert.ok(tile);
-  assert.equal(q(tile, '.aqi-level').textContent, 'Moderate');
-  assert.match(tile.getAttribute('style'), /--aqi:\s*#d9a400/);
-  assert.match(q(tile, '.aqi-dot').getAttribute('style'), /left:\s*25/);
-  assert.equal(q(root, '.details').children.length, 1);
+  assert.equal(q(root, '.detail.aqi'), null);
+  assert.equal(q(root, '.details'), null);
+
+  const invalid = await mount({ entity: 'weather.home', air_quality_entity: 'sensor.living_room_aqi' }, {
+    states: hass.states,
+    service: { aqi: { aqi: 'n/a' } },
+  });
+  assert.equal(q(invalid.root, '.detail.aqi'), null, 'an unusable service AQI does not fall back to the sensor');
 });
 
 test('details are omitted when the entity has no extra attributes', async () => {
@@ -567,18 +567,6 @@ test('editor no longer exposes the air quality sensor picker', async () => {
   editor.valueChanged({ stopPropagation() {}, detail: { value: { backdrop: 'weather' } } });
   assert.equal(seen[0].backdrop, 'weather');
   assert.equal('air_quality_entity' in seen[0], false);
-  editor.remove();
-});
-
-test('editor keeps a hand-written air_quality_entity untouched', async () => {
-  const editor = document.createElement('glass-weather-card-editor');
-  editor.setConfig({ type: 'custom:glass-weather-card', entity: 'weather.home', air_quality_entity: 'sensor.home_air_quality' });
-  document.body.append(editor);
-  const seen = [];
-  editor.addEventListener('config-changed', (ev) => seen.push(ev.detail.config));
-  editor.valueChanged({ stopPropagation() {}, detail: { value: { appearance: 'dark' } } });
-  assert.equal(seen[0].appearance, 'dark');
-  assert.equal(seen[0].air_quality_entity, 'sensor.home_air_quality', 'legacy YAML config survives editor changes');
   editor.remove();
 });
 
@@ -949,21 +937,26 @@ test('i18n: unknown condition states fall back to the raw state text', async () 
 });
 
 test('i18n: numeric AQI levels are localised', async () => {
-  const { hass } = makeHass();
-  hass.states['sensor.r_aqi'] = { entity_id: 'sensor.r_aqi', state: '75', attributes: {} };
-  const { root } = await mount({ entity: 'weather.home', air_quality_entity: 'sensor.r_aqi' }, { states: hass.states, locale: { language: 'zh-Hans' } });
+  const { root } = await mount({ entity: 'weather.home' }, {
+    service: { aqi: { aqi: 75 } },
+    locale: { language: 'zh-Hans' },
+  });
   const tile = q(root, '.detail.aqi');
   assert.equal(q(tile, '.dlabel').textContent.trim(), '空气质量');
   assert.equal(q(tile, '.aqi-level').textContent, '良');
   assert.equal(tile.getAttribute('title'), 'AQI 75 · 良');
 });
 
-test('i18n: entity-provided AQI level labels follow the card language', async () => {
-  const { hass } = makeHass();
-  hass.states['sensor.r_aqi'] = { entity_id: 'sensor.r_aqi', state: '优', attributes: { aqi_value: 48, pm2p5: 23 } };
-  const zh = await mount({ entity: 'weather.home', air_quality_entity: 'sensor.r_aqi' }, { states: hass.states, locale: { language: 'zh-Hans' } });
+test('i18n: derived AQI bands follow the card language', async () => {
+  const zh = await mount({ entity: 'weather.home' }, {
+    service: { aqi: { aqi: 48, pm2p5: '23.0 μg/m³' } },
+    locale: { language: 'zh-Hans' },
+  });
   assert.equal(q(zh.root, '.detail.aqi .aqi-level').textContent, '优');
-  const en = await mount({ entity: 'weather.home', air_quality_entity: 'sensor.r_aqi' }, { states: hass.states, locale: { language: 'en' } });
+  const en = await mount({ entity: 'weather.home' }, {
+    service: { aqi: { aqi: 48, pm2p5: '23.0 μg/m³' } },
+    locale: { language: 'en' },
+  });
   assert.equal(q(en.root, '.detail.aqi .aqi-level').textContent, 'Good');
   assert.equal(q(en.root, '.detail.aqi').getAttribute('title'), 'AQI 48 · Good · PM2.5 23');
 });
@@ -1126,7 +1119,7 @@ test('unavailable and unknown entity states hide the condition and icon, keeping
   }
 });
 
-test('air-quality sensor in an unavailable state is ignored even with stale attributes', async () => {
+test('AQI sensor registrations are never read, even when unavailable with stale attributes', async () => {
   const { hass } = makeHass();
   hass.states['sensor.home_air_quality'] = {
     entity_id: 'sensor.home_air_quality',
@@ -1568,6 +1561,9 @@ test('place picker: qweather_pro locations switch the entity shown and persist p
   assert.equal(pickers.length, 3);
   assert.deepEqual(pickers.map((p) => p.classList.contains('place-picker') ? 'place' : p.classList.contains('days-picker') ? 'days' : 'hours'), ['place', 'hours', 'days'], 'top to bottom: place, hours, days');
   assert.equal(q(root, '.place-picker .count-chip').textContent.trim(), '深圳');
+  assert.equal(q(root, '.place-picker .count-chip').getAttribute('title'), '切换和风天气位置');
+  assert.equal(q(root, '.hours-picker .count-chip').getAttribute('title'), '选择显示的小时数', 'count chips expose a hover hint');
+  assert.equal(q(root, '.days-picker .count-chip').getAttribute('title'), '选择显示的天数');
 
   q(root, '.place-picker .count-chip').click();
   await settle(card);
@@ -1715,12 +1711,9 @@ test('service calls: fast extras and slow indices/AQI have independent TTLs', as
   assert.equal(slow(), 1, 'the 30-minute block stays cached');
 });
 
-test('service AQI beats an explicitly configured sensor and needs no language mapping', async () => {
+test('service AQI renders in the card language without needing a sensor', async () => {
   const base = makeHass();
-  base.hass.states['sensor.home_air_quality'] = {
-    entity_id: 'sensor.home_air_quality', state: '48', attributes: { aqi_value: 48, pm2p5: 23 },
-  };
-  const { root } = await mount({ entity: 'weather.home', air_quality_entity: 'sensor.home_air_quality' }, {
+  const { root } = await mount({ entity: 'weather.home' }, {
     states: base.hass.states,
     service: { aqi: { aqi: 75, level: '2', pm2p5: '23 μg/m³' } },
     locale: { language: 'zh-Hans' },
