@@ -59,7 +59,8 @@
 
 1. 从 [Release](https://github.com/PraxiGEN/ha-glass-weather-card/releases) 下载 `glass-weather-card.js`。
 2. 将文件复制到 Home Assistant 配置目录（`<config>`）下的 `www/` 文件夹；若不存在请先创建。
-3. [添加资源引用](https://my.home-assistant.io/redirect/lovelace_resources/)：进入 **设置 > 仪表盘 > ⋮ > 资源**，点击 **+ 添加资源**，URL 填 `/local/glass-weather-card.js?v=1.1.0`，资源类型选 **JavaScript Module**。
+3. 打开 [资源管理](https://my.home-assistant.io/redirect/lovelace_resources/)：进入 **设置 > 仪表盘 > ⋮ > 资源**，点击 **+ 添加资源**。
+4. 填入资源 URL `/local/glass-weather-card.js?v=1.1.0`，资源类型选 **JavaScript Module**，点击**保存**。
 
 ### 添加卡片
 
