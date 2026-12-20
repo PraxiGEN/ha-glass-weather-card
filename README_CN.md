@@ -78,7 +78,7 @@ entity: weather.forecast_home   # 替换为你的天气实体
 appearance: auto                # auto / light / dark
 effects: full                   # full / reduced
 backdrop: weather               # stone / coffee / sky / weather
-air_quality_entity: sensor.forecast_home_air_quality  # 可选
+# air_quality_entity: sensor.forecast_home_air_quality  # 可选回退，仅服务无 AQI 时生效
 ```
 
 | 配置项 | 取值 | 说明 |
@@ -87,11 +87,11 @@ air_quality_entity: sensor.forecast_home_air_quality  # 可选
 | `appearance` | `auto`（默认）、`light`、`dark` | 跟随 Home Assistant 主题，或强制浅色 / 深色 |
 | `effects` | `full`（默认）、`reduced` | `reduced` 关闭模糊与多层阴影，适合性能较弱的设备 |
 | `backdrop` | `stone`、`coffee`、`sky`、`weather` | 可选的页面背景（玻璃后方）；不填则无背景，`weather` 随天气状况与时间变化 |
-| `air_quality_entity` | `sensor.*` | 可选空气质量传感器，仅作为 AQI 回退（QWeather Pro 优先使用服务数据）；仅支持 YAML，编辑器不再提供，也不再自动识别配套传感器 |
+| `air_quality_entity` | `sensor.*` | 可选传感器；仅当 QWeather Pro 服务未返回可用 AQI 时作为回退；仅支持 YAML，编辑器不提供，也不自动识别配套传感器 |
 | `details_style` | `auto`（默认）、`tiles`、`capsules` | `auto` 在容器宽度 ≤640 px 时用胶囊，宽版用 2×2 磁贴；可强制其一 |
 | `name` | 字符串 | 兼容旧配置保留，卡片不显示标题 |
 
-天气预报通过 `weather.get_forecasts` 读取；使用 QWeather Pro 实体时，气象预警、降水简报、生活指数与空气质量通过 `qweather_pro.get_weather` 服务读取，其他集成缺少相应数据时自动隐藏这些区块。空气质量其次使用 `air_quality_entity` 指定的传感器。
+天气预报通过 `weather.get_forecasts` 读取；使用 QWeather Pro 实体时，气象预警、降水简报、生活指数与空气质量通过 `qweather_pro.get_weather` 服务读取（AQI 优先使用服务返回的数据），其他集成缺少相应数据时自动隐藏这些区块。仅当服务未返回可用 AQI 且 YAML 中显式配置了 `air_quality_entity` 时，才回退读取该传感器；编辑器不提供此项，也不会自动识别配套传感器。
 
 ## 🔗 更多
 
