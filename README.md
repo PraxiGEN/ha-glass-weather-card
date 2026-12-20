@@ -10,9 +10,24 @@
 
 Works with any Home Assistant `weather` entity; with QWeather Pro (`qweather_pro`) it also reads alerts, precipitation briefings, lifestyle indices and air quality, and can switch between its locations. A standalone TypeScript + Lit reimplementation with no third-party chart libraries.
 
-| Generic (narrow) | QWeather (narrow) | QWeather (wide, dark) |
-| --- | --- | --- |
-| <a href="img/通用-窄版-天气.jpeg"><img src="img/通用-窄版-天气.jpeg" alt="Glass Weather Card, generic weather entity narrow" width="170"></a> | <a href="img/Glass-窄版-和风.jpeg"><img src="img/Glass-窄版-和风.jpeg" alt="Glass Weather Card, QWeather narrow" width="170"></a> | <a href="img/Glass-宽版-深色.jpeg"><img src="img/Glass-宽版-深色.jpeg" alt="Glass Weather Card, wide dark" width="480"></a> |
+<table align="center">
+  <tr>
+    <td colspan="2" align="center">
+      <a href="img/Glass-宽版-深色.jpeg"><img src="img/Glass-宽版-深色.jpeg" width="600" alt="Glass Weather Card, wide dark"></a>
+      <br>QWeather (wide, dark)
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="img/通用-窄版-天气.jpeg"><img src="img/通用-窄版-天气.jpeg" width="240" alt="Glass Weather Card, generic weather entity narrow"></a>
+      <br>Generic (narrow)
+    </td>
+    <td align="center">
+      <a href="img/Glass-窄版-和风.jpeg"><img src="img/Glass-窄版-和风.jpeg" width="240" alt="Glass Weather Card, QWeather narrow"></a>
+      <br>QWeather (narrow)
+    </td>
+  </tr>
+</table>
 
 ## ✨ Core Features
 
