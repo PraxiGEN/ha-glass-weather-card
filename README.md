@@ -59,7 +59,8 @@ The card is **not yet listed in the default HACS marketplace**; add it as a cust
 
 1. Download `glass-weather-card.js` from [Releases](https://github.com/PraxiGEN/ha-glass-weather-card/releases).
 2. Copy the file into the `www/` folder under your Home Assistant configuration directory (`<config>`); create it first if it does not exist.
-3. [Add the resource](https://my.home-assistant.io/redirect/lovelace_resources/): go to **Settings > Dashboards > ⋮ > Resources**, click **+ Add resource**, set the URL to `/local/glass-weather-card.js?v=1.1.0` and the resource type to **JavaScript Module**.
+3. Open [Resources](https://my.home-assistant.io/redirect/lovelace_resources/): go to **Settings > Dashboards > ⋮ > Resources** and click **+ Add resource**.
+4. Set the resource URL to `/local/glass-weather-card.js?v=1.1.0`, choose **JavaScript Module** as the resource type, and click **Save**.
 
 ### Add the Card
 
