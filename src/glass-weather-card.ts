@@ -31,8 +31,6 @@ export interface WeatherConfig {
   effects?: 'full' | 'reduced';
   /** Optional Flatwhite page backdrop painted behind the glass (`stone` | `coffee` | `sky` | `weather`). */
   backdrop?: 'stone' | 'coffee' | 'sky' | 'weather';
-  /** Optional air-quality sensor, kept for hand-written YAML configs; the visual editor no longer offers it. */
-  air_quality_entity?: string;
   /** `auto` (default) shows compact icon + value capsules on narrow cards (≤640px container) and labelled 2×2 tiles on wider ones; `tiles` / `capsules` force one at every width. */
   details_style?: 'auto' | 'tiles' | 'capsules';
 }
@@ -251,11 +249,6 @@ const AQI_BANDS: [number, string, string][] = [
   [Infinity, 'aqi.hazardous', '#b23a48'],
 ];
 const AQI_LEVEL_KEYS = ['aqi.good', 'aqi.moderate', 'aqi.poor', 'aqi.unhealthy', 'aqi.severe', 'aqi.hazardous'];
-/** Entity-provided AQI level labels (Chinese or English) mapped to dictionary keys. */
-const AQI_LABELS: Record<string, string> = {
-  优: 'aqi.good', 良: 'aqi.moderate', 轻度污染: 'aqi.poor', 中度污染: 'aqi.unhealthy', 重度污染: 'aqi.severe', 严重污染: 'aqi.hazardous',
-  good: 'aqi.good', moderate: 'aqi.moderate', poor: 'aqi.poor', unhealthy: 'aqi.unhealthy', severe: 'aqi.severe', hazardous: 'aqi.hazardous',
-};
 
 /** Minutes since midnight from "HH:MM" or an ISO timestamp, else undefined. */
 function clockMinutes(v: unknown): number | undefined {
@@ -333,7 +326,7 @@ interface DetailItem {
   pct?: number;
 }
 
-/** Active weather warning from a companion sensor (qweather_pro: "气象预警"). */
+/** Active weather warning from qweather_pro's service `warning` block. */
 interface WarningInfo {
   label: string;
   title: string;
@@ -663,7 +656,7 @@ export class GlassWeatherCard extends LitElement {
    * first (both truncate into pills that open a detail popup), then wind (+
    * Beaufort scale), humidity, UV, wind gust, precipitation probability /
    * current amount, sunrise / sunset (narrow cards only; see CSS) and moon
-   * phase — each only when the entity (or companion sensor) has usable data.
+   * phase — each only when the entity or its forecast has usable data.
    * Null / non-numeric attributes are missing data, not zero. */
   private factItems(a: Record<string, any>): TemplateResult[] {
     const facts: TemplateResult[] = [];
@@ -856,7 +849,7 @@ export class GlassWeatherCard extends LitElement {
     if (e.target === e.currentTarget) this.closePopup();
   };
 
-  /** Format a companion sensor timestamp ("2026-12-18T13:29+08:00") in the card language. */
+  /** Format a service timestamp ("2026-12-18T13:29+08:00") in the card language. */
   private formatIssued(raw?: string): string {
     if (!raw) return '';
     const date = new Date(raw);
@@ -1092,43 +1085,17 @@ export class GlassWeatherCard extends LitElement {
       </div>`;
   }
 
-  /** Air quality: qweather_pro's service block first, then an explicitly configured
-   *  sensor. Companion sensor names are never guessed. */
+  /** Air quality from qweather_pro's service `aqi` block; nothing otherwise. */
   private airQuality(): { value: number; level?: string; pm25?: number } | undefined {
-    const hass = this._hass;
     const block = this.aqiBlock;
-    if (block) {
-      const value = num(block.aqi);
-      if (value !== undefined) {
-        const lvl = num(block.level);
-        const level = lvl !== undefined && Number.isInteger(lvl) && lvl >= 1 && lvl <= 6
-          ? this.t(AQI_LEVEL_KEYS[lvl - 1])
-          : this.t(aqiBand(value).labelKey);
-        return { value, level, pm25: num(block.pm2p5) ?? num(block.pm25) };
-      }
-    }
-    if (!hass) return undefined;
-    const id = this.config.air_quality_entity;
-    const state = id ? hass.states[id] : undefined;
-    if (!state) return undefined;
-    const a = state.attributes ?? {};
-    const text = String(state.state ?? '').trim();
-    if (text.toLowerCase() === 'unavailable' || text.toLowerCase() === 'unknown') return undefined;
-    const value = num(a.aqi_value) ?? num(a.aqi) ?? num(a.aqi_index) ?? num(text);
+    if (!block) return undefined;
+    const value = num(block.aqi);
     if (value === undefined) return undefined;
-    let level = '';
-    if (text && !Number.isFinite(Number(text))) {
-      // The integration's own label (qweather_pro reports 优/良/…): re-label it in the card language.
-      const key = AQI_LABELS[text] ?? AQI_LABELS[text.toLowerCase()];
-      level = key ? this.t(key) : text;
-    } else {
-      const lvl = num(a.aqi_level);
-      level = lvl !== undefined && Number.isInteger(lvl) && lvl >= 1 && lvl <= 6
-        ? this.t(AQI_LEVEL_KEYS[lvl - 1])
-        : this.t(aqiBand(value).labelKey);
-    }
-    const pm25 = num(a.pm2p5) ?? num(a.pm25) ?? num(a.pm2_5);
-    return { value, level, pm25 };
+    const lvl = num(block.level);
+    const level = lvl !== undefined && Number.isInteger(lvl) && lvl >= 1 && lvl <= 6
+      ? this.t(AQI_LEVEL_KEYS[lvl - 1])
+      : this.t(aqiBand(value).labelKey);
+    return { value, level, pm25: num(block.pm2p5) ?? num(block.pm25) };
   }
 
   /** Hourly entries with a usable timestamp, newest first. */
