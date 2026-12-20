@@ -48,6 +48,7 @@ function makeDaily() {
 }
 
 function makeHass(overrides = {}) {
+  const { service, ...hassOverrides } = overrides;
   const calls = [];
   const daily = makeDaily();
   const hourly = makeHourly();
@@ -72,10 +73,17 @@ function makeHass(overrides = {}) {
     locale: { language: 'en-GB' },
     callWS: async (msg) => {
       calls.push(msg);
+      if (msg.domain === 'qweather_pro') {
+        // Without a service fixture this is a generic weather entity.
+        if (!service) throw new Error('Service qweather_pro.get_weather not found');
+        const payload = {};
+        for (const key of msg.service_data?.keys ?? []) if (key in service) payload[key] = service[key];
+        return { response: payload };
+      }
       const type = msg.service_data.type;
       return { response: { [msg.target.entity_id]: { forecast: type === 'daily' ? daily : hourly } } };
     },
-    ...overrides,
+    ...hassOverrides,
   };
   return { hass, calls };
 }
@@ -434,7 +442,7 @@ test('editor keeps the card type and other keys when a field changes', async () 
   });
 });
 
-test('details: extra condition tiles and the companion air-quality sensor', async () => {
+test('details: extra condition tiles and an explicitly configured air-quality sensor', async () => {
   const { hass } = makeHass();
   hass.states['weather.home'].attributes = {
     ...hass.states['weather.home'].attributes,
@@ -449,7 +457,7 @@ test('details: extra condition tiles and the companion air-quality sensor', asyn
     state: '优',
     attributes: { aqi_value: 48, aqi_level: '1', pm2p5: '23.0 μg/m³' },
   };
-  const { root } = await mount({ entity: 'weather.home' }, { states: hass.states });
+  const { root } = await mount({ entity: 'weather.home', air_quality_entity: 'sensor.home_air_quality' }, { states: hass.states });
   const tiles = qa(root, '.detail');
   assert.equal(tiles.length, 4);
   assert.ok(tiles[0].classList.contains('aqi'));
@@ -486,7 +494,7 @@ test('details: labels follow the HA UI language', async () => {
   assert.equal(q(tiles[2], '.dlabel').textContent.trim(), '能见度');
 });
 
-test('aside: sunrise/sunset strip; gust and precipitation join the facts pills', async () => {
+test('generic entity: sunrise/sunset live in the facts row; the sidebar footer stays empty', async () => {
   const { hass } = makeHass();
   hass.states['weather.home'].attributes = {
     ...hass.states['weather.home'].attributes,
@@ -497,16 +505,11 @@ test('aside: sunrise/sunset strip; gust and precipitation join the facts pills',
     precip_probability: 43,
   };
   const { root } = await mount({ entity: 'weather.home' }, { states: hass.states, locale: { language: 'zh-Hans' } });
-  const sun = qa(root, '.sunit');
-  assert.equal(sun.length, 3);
-  assert.equal(sun[0].querySelector('.slabel').textContent.trim(), '日出');
-  assert.equal(sun[0].querySelector('.sval').textContent, '06:57');
-  assert.equal(sun[1].querySelector('.slabel').textContent.trim(), '日落');
-  assert.equal(sun[1].querySelector('.sval').textContent, '17:42');
-  assert.equal(sun[2].querySelector('.slabel').textContent.trim(), '昼长');
-  assert.equal(sun[2].querySelector('.sval').textContent, '10小时45分');
+  assert.equal(q(root, '.aside'), null, 'no lifestyle indices means no footer at all');
+  assert.equal(q(root, '.sun'), null);
+  assert.equal(q(root, '.count-picker'), null, 'the count pickers are qweather_pro only');
 
-  // Gust, precipitation probability, narrow-only sun pills and the moon phase follow in the facts row.
+  // Gust, precipitation probability, sun pills and the moon phase follow in the facts row.
   const facts = qa(root, '.fact');
   assert.equal(facts.length, 8);
   assert.equal(facts[3].querySelector('ha-icon').getAttribute('icon'), 'mdi:weather-windy');
@@ -553,52 +556,30 @@ test('details are omitted when the entity has no extra attributes', async () => 
   assert.equal(q(root, '.details'), null);
 });
 
-test('editor exposes and preserves the optional air quality entity', async () => {
+test('editor no longer exposes the air quality sensor picker', async () => {
   const editor = document.createElement('glass-weather-card-editor');
   editor.setConfig({ type: 'custom:glass-weather-card', entity: 'weather.home' });
   document.body.append(editor);
+  assert.equal(editor.schema().some((f) => f.name === 'air_quality_entity'), false, 'no air quality field in the editor schema');
+  assert.equal('air_quality_entity' in editor.data(), false, 'no air quality value sent to the form');
   const seen = [];
   editor.addEventListener('config-changed', (ev) => seen.push(ev.detail.config));
-  editor.valueChanged({ stopPropagation() {}, detail: { value: { air_quality_entity: 'sensor.home_air_quality' } } });
-  assert.equal(seen[0].air_quality_entity, 'sensor.home_air_quality');
-  editor.valueChanged({ stopPropagation() {}, detail: { value: { air_quality_entity: '' } } });
-  assert.equal('air_quality_entity' in seen[1], false);
-});
-
-test('editor shows the auto-detected companion air-quality sensor without freezing it', async () => {
-  const editor = document.createElement('glass-weather-card-editor');
-  editor.hass = {
-    states: {
-      'sensor.home_air_quality': { entity_id: 'sensor.home_air_quality', state: '优', attributes: {} },
-      'sensor.home_aqi': { entity_id: 'sensor.home_aqi', state: '48', attributes: {} },
-    },
-    locale: { language: 'zh-Hans' },
-  };
-  editor.setConfig({ type: 'custom:glass-weather-card', entity: 'weather.home' });
-  assert.equal(editor.data().air_quality_entity, 'sensor.home_air_quality');
-
-  const seen = [];
-  editor.addEventListener('config-changed', (ev) => seen.push(ev.detail.config));
-  // Changing an unrelated field leaves the auto-detected sensor out of the config.
   editor.valueChanged({ stopPropagation() {}, detail: { value: { backdrop: 'weather' } } });
   assert.equal(seen[0].backdrop, 'weather');
   assert.equal('air_quality_entity' in seen[0], false);
+  editor.remove();
+});
 
-  // Picking a different sensor is an explicit choice and is stored.
-  editor.valueChanged({ stopPropagation() {}, detail: { value: { air_quality_entity: 'sensor.home_aqi' } } });
-  assert.equal(seen[1].air_quality_entity, 'sensor.home_aqi');
-
-  // Base name strips the `_weather` suffix, like qweather_pro entities.
-  editor.hass = {
-    states: { 'sensor.qweather_pro_shen_zhen_air_quality': { entity_id: 'sensor.qweather_pro_shen_zhen_air_quality', state: '优', attributes: {} } },
-    locale: { language: 'zh-Hans' },
-  };
-  editor.setConfig({ type: 'custom:glass-weather-card', entity: 'weather.qweather_pro_shen_zhen_weather' });
-  assert.equal(editor.data().air_quality_entity, 'sensor.qweather_pro_shen_zhen_air_quality');
-
-  // No companion sensor -> the field stays empty.
-  editor.setConfig({ type: 'custom:glass-weather-card', entity: 'weather.other' });
-  assert.equal(editor.data().air_quality_entity, '');
+test('editor keeps a hand-written air_quality_entity untouched', async () => {
+  const editor = document.createElement('glass-weather-card-editor');
+  editor.setConfig({ type: 'custom:glass-weather-card', entity: 'weather.home', air_quality_entity: 'sensor.home_air_quality' });
+  document.body.append(editor);
+  const seen = [];
+  editor.addEventListener('config-changed', (ev) => seen.push(ev.detail.config));
+  editor.valueChanged({ stopPropagation() {}, detail: { value: { appearance: 'dark' } } });
+  assert.equal(seen[0].appearance, 'dark');
+  assert.equal(seen[0].air_quality_entity, 'sensor.home_air_quality', 'legacy YAML config survives editor changes');
+  editor.remove();
 });
 
 test('details_style: auto is the default (narrow capsules, wide tiles), capsules/tiles force a style', async () => {
@@ -658,17 +639,15 @@ test('facts: warning, precipitation amount, wind scale, sunrise/sunset and minut
     sunset: '17:42',
     moon_phase: 'full-moon',
   };
-  hass.states['sensor.home_weather_warnings'] = {
-    entity_id: 'sensor.home_weather_warnings',
-    state: '海上大风防御提醒',
-    attributes: { title: '海上大风防御提醒', color: 'red', level: 'severe', text: '受强冷空气影响，阵风9级。' },
+  const service = {
+    warning: [{ title: '海上大风防御提醒', color: 'red', level: 'severe', text: '受强冷空气影响，阵风9级。' }],
+    minutely_summary: '10分钟后开始下小雨，50分钟后就停了',
+    minutely_detail: [
+      { fxTime: '2026-12-20T15:55:00+08:00', precip: '0.0' },
+      { fxTime: '2026-12-20T16:00:00+08:00', precip: '0.2' },
+    ],
   };
-  hass.states['sensor.home_precipitation_forecast'] = {
-    entity_id: 'sensor.home_precipitation_forecast',
-    state: '10分钟后开始下小雨，50分钟后就停了',
-    attributes: {},
-  };
-  const { root } = await mount({ entity: 'weather.home' }, { states: hass.states });
+  const { root } = await mount({ entity: 'weather.home' }, { states: hass.states, service });
   const facts = qa(root, '.fact');
   // Warning then its precipitation briefing lead the row; wind and the rest follow.
   assert.deepEqual(facts.map((f) => f.getAttribute('title')), ['海上大风防御提醒 — 受强冷空气影响，阵风9级。', '10分钟后开始下小雨，50分钟后就停了', 'Wind', 'Humidity', 'UV index', 'Precipitation', 'Sunrise', 'Sunset', 'Moon phase']);
@@ -727,9 +706,9 @@ test('facts: warning and briefing hide when inactive; wind scale derives from sp
   assert.equal(facts[3].classList.contains('fact-sun'), true);
 });
 
-test('facts: hourly precipitation seeds the current amount; companion names accept qweather_pro bases', async () => {
+test('facts: service data works for qweather_pro entity ids; hourly precipitation seeds the amount', async () => {
   const { hass } = makeHass();
-  // qweather_pro companion pattern: weather.<base>_weather + sensor.<base>_*.
+  // A qweather_pro base entity with an arbitrary entity_id: no name guessing is involved.
   const entity = 'weather.qweather_pro_shen_zhen_weather';
   hass.states[entity] = {
     entity_id: entity,
@@ -747,17 +726,12 @@ test('facts: hourly precipitation seeds the current amount; companion names acce
       moon_phase: 'waxing-gibbous',
     },
   };
-  hass.states['sensor.qweather_pro_shen_zhen_weather_warnings'] = {
-    entity_id: 'sensor.qweather_pro_shen_zhen_weather_warnings',
-    state: '海上大风防御提醒',
-    attributes: { color: 'gray', level: 'unknown' },
+  const service = {
+    warning: [{ title: '海上大风防御提醒', color: 'gray', level: 'unknown' }],
+    minutely_summary: '10分钟后开始下小雨，50分钟后就停了',
+    minutely_detail: [{ fxTime: '2026-12-20T16:00:00+08:00', precip: '0.2' }],
   };
-  hass.states['sensor.qweather_pro_shen_zhen_precipitation_forecast'] = {
-    entity_id: 'sensor.qweather_pro_shen_zhen_precipitation_forecast',
-    state: '10分钟后开始下小雨，50分钟后就停了',
-    attributes: {},
-  };
-  const { root } = await mount({ entity }, { states: hass.states });
+  const { root } = await mount({ entity }, { states: hass.states, service });
   const facts = qa(root, '.fact');
   assert.deepEqual(facts.map((f) => f.getAttribute('title')), ['海上大风防御提醒', '10分钟后开始下小雨，50分钟后就停了', 'Wind', 'Humidity', 'UV index', 'Sunrise', 'Sunset', 'Moon phase']);
   assert.match(facts[0].getAttribute('style'), /--warn:\s*#8a94a0/);
@@ -802,12 +776,8 @@ test('facts: moon phase covers all eight phases and warning colour falls back to
   }
   const { hass } = makeHass();
   hass.states['weather.home'].attributes = { ...hass.states['weather.home'].attributes, moon_phase: 'Waxing_Gibbous' };
-  hass.states['sensor.home_weather_warnings'] = {
-    entity_id: 'sensor.home_weather_warnings',
-    state: '暴雪预警',
-    attributes: { level: 'extreme' },
-  };
-  const { root } = await mount({ entity: 'weather.home' }, { states: hass.states });
+  const service = { warning: [{ title: '暴雪预警', level: 'extreme' }] };
+  const { root } = await mount({ entity: 'weather.home' }, { states: hass.states, service });
   const warn = qa(root, '.fact').find((f) => f.classList.contains('warn'));
   assert.match(warn.getAttribute('style'), /--warn:\s*#e5483c/);
   const moon = qa(root, '.fact').find((f) => f.getAttribute('title') === 'Moon phase');
@@ -821,10 +791,8 @@ test('facts: warning and briefing pills open a detail popup; backdrop/close dism
     sunrise: '06:57',
     sunset: '17:42',
   };
-  hass.states['sensor.home_weather_warnings'] = {
-    entity_id: 'sensor.home_weather_warnings',
-    state: '陕西省气象台发布暴雪蓝色预警',
-    attributes: {
+  const service = {
+    warning: [{
       title: '陕西省气象台发布暴雪蓝色预警',
       color: 'blue',
       level: 'minor',
@@ -833,21 +801,16 @@ test('facts: warning and briefing pills open a detail popup; backdrop/close dism
       type_name: '暴雪',
       text: '预计12月17日20时至18日20时，全省大部分地方有小到中雪。',
       instruction: '1. 政府及有关部门按照职责做好防雪灾和防冻害准备工作。\n2. 行人注意防寒防滑。',
-    },
+    }],
+    minutely_summary: '10分钟后开始下小雨，50分钟后就停了',
+    minutely_detail: [
+      { fxTime: '2026-12-20T15:55:00+08:00', precip: 0 },
+      { fxTime: '2026-12-20T16:00:00+08:00', precip: 0.12 },
+      { fxTime: '2026-12-20T16:05:00+08:00', precip: 0.24 },
+      { fxTime: '2026-12-20T16:10:00+08:00', precip: 0.06 },
+    ],
   };
-  hass.states['sensor.home_precipitation_forecast'] = {
-    entity_id: 'sensor.home_precipitation_forecast',
-    state: '10分钟后开始下小雨，50分钟后就停了',
-    attributes: {
-      '15:55': '0.00 mm',
-      '16:00': '0.12 mm',
-      '16:05': '0.24 mm',
-      '16:10': '0.06 mm',
-      icon: 'mdi:message-text-clock',
-      attribution: 'Data provided by QWeather Pro',
-    },
-  };
-  const { card, root } = await mount({ entity: 'weather.home' }, { states: hass.states });
+  const { card, root } = await mount({ entity: 'weather.home' }, { states: hass.states, service });
 
   // Warning pill -> warning detail: full description and safety instructions.
   q(root, '.fact.warn').click();
@@ -904,17 +867,22 @@ test('facts: warning and briefing pills open a detail popup; backdrop/close dism
   assert.equal(q(dialog, '.sheet-summary').textContent, '10分钟后开始下小雨，50分钟后就停了');
   const bars = qa(dialog, '.sheet-bar');
   assert.equal(bars.length, 4, 'only "HH:MM" reading attributes become bars');
+  const localTime = (iso) => {
+    const d = new Date(iso);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+  const times = service.minutely_detail.map((item) => localTime(item.fxTime));
   assert.deepEqual(qa(dialog, '.sheet-bar-col').map((e) => e.getAttribute('title')), [
-    '15:55 · 0.00 mm',
-    '16:00 · 0.12 mm',
-    '16:05 · 0.24 mm',
-    '16:10 · 0.06 mm',
+    `${times[0]} · 0.0 mm`,
+    `${times[1]} · 0.1 mm`,
+    `${times[2]} · 0.2 mm`,
+    `${times[3]} · 0.1 mm`,
   ]);
   assert.equal(bars[0].classList.contains('zero'), true);
   assert.equal(bars[1].classList.contains('zero'), false);
   assert.match(bars[2].getAttribute('style'), /height:\s*100%/);
-  assert.deepEqual(qa(dialog, '.sheet-axis span').map((e) => e.textContent), ['15:55', '16:05', '16:10']);
-  assert.equal(q(dialog, '.sheet-note').textContent, 'Peak 0.24 mm · 16:05');
+  assert.deepEqual(qa(dialog, '.sheet-axis span').map((e) => e.textContent), [times[0], times[2], times[3]]);
+  assert.equal(q(dialog, '.sheet-note').textContent, `Peak 0.2 mm · ${times[2]}`);
   // A native close event (Escape) also resets the popup state.
   dialog.dispatchEvent(new Event('close'));
   await settle(card);
@@ -1252,7 +1220,7 @@ test('daily rows hide missing temperatures and drop them from the shared scale',
   assert.equal(root.textContent.includes('NaN'), false);
 });
 
-test('sun strip skips unparseable times and shows only the valid parts', async () => {
+test('generic entity: unparseable sunrise is skipped; no sidebar footer is rendered', async () => {
   const { hass } = makeHass();
   hass.states['weather.home'].attributes = {
     ...hass.states['weather.home'].attributes,
@@ -1260,11 +1228,9 @@ test('sun strip skips unparseable times and shows only the valid parts', async (
     sunset: '17:42',
   };
   const { root } = await mount({ entity: 'weather.home' }, { states: hass.states });
-  const sun = qa(root, '.sunit');
-  assert.equal(sun.length, 1);
-  assert.equal(sun[0].getAttribute('title'), 'Sunset');
-  assert.equal(sun[0].querySelector('.sval').textContent, '17:42');
-  assert.equal(q(root, '.aside .sval ha-icon'), null);
+  const facts = qa(root, '.fact');
+  assert.equal(facts.filter((f) => f.classList.contains('fact-sun')).length, 1);
+  assert.equal(q(root, '.aside'), null);
 });
 
 
@@ -1290,25 +1256,27 @@ test('life: qweather_pro indices fill the wide footer strip and open the detail 
       },
     },
   );
-  const lifeCall = calls.find((c) => c.domain === 'qweather_pro');
+  const lifeCall = calls.find((c) => c.domain === 'qweather_pro' && c.service_data.keys.includes('indices'));
   assert.deepEqual(lifeCall, {
     type: 'call_service',
     domain: 'qweather_pro',
     service: 'get_weather',
-    service_data: { keys: ['indices'] },
+    service_data: { keys: ['indices', 'aqi'] },
     target: { entity_id: 'weather.home' },
     return_response: true,
   });
+  assert.ok(calls.some((c) => c.domain === 'qweather_pro' && c.service_data.keys.includes('warning')), 'warnings use the fast call');
+  assert.equal(q(root, '.count-picker'), null, 'only one workable choice per block means no picker is rendered');
   assert.equal(q(root, '.weather').classList.contains('has-life'), true);
   assert.ok(q(root, '.aside .life'));
   assert.equal(q(root, '.aside .life').getAttribute('aria-label'), 'Life indices');
   assert.equal(q(root, '.sun'), null, 'the life strip replaces the sun strip');
   const chips = qa(root, '.life-chip');
-  assert.equal(chips.length, 3, 'only the three common indices stay pinned in the strip (no scrolling)');
+  assert.equal(chips.length, 4, 'four common indices fill the single-row strip');
   assert.deepEqual(
     chips.map((c) => q(c, '.life-chip-title').textContent),
-    ['穿衣', '运动', '舒适度'],
-    'the strip prefers common indices; glasses only stays in the full popup',
+    ['穿衣', '运动', '舒适度', '太阳镜'],
+    'the strip prefers common indices',
   );
   assert.equal(chips[0].tagName, 'BUTTON');
   assert.equal(chips[0].querySelector('ha-icon').getAttribute('icon'), 'mdi:tshirt-crew-outline');
@@ -1354,7 +1322,7 @@ test('life: qweather_pro indices fill the wide footer strip and open the detail 
   assert.equal(q(zh.root, 'dialog.fact-dialog').getAttribute('aria-label'), '生活指数');
 });
 
-test('life: integrations without indices keep the sun strip and skip repeated requests', async () => {
+test('life: integrations without the service render no footer or pickers and skip repeated requests', async () => {
   const base = makeHass();
   base.hass.states['weather.home'].attributes = {
     ...base.hass.states['weather.home'].attributes,
@@ -1376,11 +1344,13 @@ test('life: integrations without indices keep the sun strip and skip repeated re
   const indexCalls = () => calls.filter((c) => c.domain === 'qweather_pro').length;
   assert.equal(q(root, '.weather').classList.contains('has-life'), false);
   assert.equal(q(root, '.life'), null);
-  assert.equal(qa(root, '.sunit').length, 3, 'the sun strip remains the footer fallback');
-  assert.equal(indexCalls(), 1);
+  assert.equal(q(root, '.aside'), null, 'no indices means the whole footer is gone');
+  assert.equal(qa(root, '.sunit').length, 0);
+  assert.equal(q(root, '.count-picker'), null, 'generic entities cannot change the forecast counts');
+  assert.equal(indexCalls(), 2, 'one fast and one slow service call');
   card.hass = { ...hass, states: { ...hass.states, 'sensor.other': { entity_id: 'sensor.other', state: '1', attributes: {} } } };
   await settle(card);
-  assert.equal(indexCalls(), 1, 'a failed lookup is cached instead of retried on every hass update');
+  assert.equal(indexCalls(), 2, 'failed lookups are cached instead of retried on every hass update');
 });
 
 test('facts: warning and briefing pills use two-character labels; inactive ones stay hidden', async () => {
@@ -1390,17 +1360,15 @@ test('facts: warning and briefing pills use two-character labels; inactive ones 
     wind_gust: 27.1,
     precip_probability: 43,
   };
-  hass.states['sensor.home_weather_warnings'] = {
-    entity_id: 'sensor.home_weather_warnings',
-    state: '海上大风防御提醒',
-    attributes: { title: '海上大风防御提醒', text: '受强冷空气影响，阵风9级。', color: 'red' },
+  const service = {
+    warning: [{ title: '海上大风防御提醒', text: '受强冷空气影响，阵风9级。', color: 'red' }],
+    minutely_summary: '10分钟后开始下小雨，50分钟后就停了',
+    minutely_detail: [
+      { fxTime: '2026-12-20T15:55:00+08:00', precip: 0 },
+      { fxTime: '2026-12-20T16:00:00+08:00', precip: 0.2 },
+    ],
   };
-  hass.states['sensor.home_precipitation_forecast'] = {
-    entity_id: 'sensor.home_precipitation_forecast',
-    state: '10分钟后开始下小雨，50分钟后就停了',
-    attributes: { '15:55': '0.00 mm', '16:00': '0.20 mm' },
-  };
-  const { root } = await mount({ entity: 'weather.home' }, { states: hass.states, locale: { language: 'zh-Hans' } });
+  const { root } = await mount({ entity: 'weather.home' }, { states: hass.states, service, locale: { language: 'zh-Hans' } });
   const warn = q(root, '.fact.warn');
   const brief = q(root, '.fact.brief');
   assert.ok(warn);
@@ -1412,55 +1380,354 @@ test('facts: warning and briefing pills use two-character labels; inactive ones 
   assert.equal(brief.getAttribute('aria-label'), '降水简报: 10分钟后开始下小雨，50分钟后就停了');
   assert.equal(brief.getAttribute('title'), '10分钟后开始下小雨，50分钟后就停了');
 
-  // No warning sensor: the warning pill is simply absent.
+  // An empty warning array: the pill is simply absent.
   const noWarn = makeHass();
-  noWarn.hass.states['sensor.home_precipitation_forecast'] = {
-    entity_id: 'sensor.home_precipitation_forecast',
-    state: '10分钟后开始下小雨，50分钟后就停了',
-    attributes: {},
-  };
-  const onlyBrief = await mount({ entity: 'weather.home' }, { states: noWarn.hass.states });
+  const onlyBrief = await mount({ entity: 'weather.home' }, {
+    states: noWarn.hass.states,
+    service: { warning: [], minutely_summary: '10分钟后开始下小雨', minutely_detail: [{ fxTime: '2026-12-20T16:00:00+08:00', precip: 0.2 }] },
+  });
   assert.equal(q(onlyBrief.root, '.fact.warn'), null);
   assert.ok(q(onlyBrief.root, '.fact.brief'));
 });
 
-test('facts: precipitation briefing hides when the next two hours are dry', async () => {
-  const allZero = makeHass();
-  allZero.hass.states['sensor.home_precipitation_forecast'] = {
-    entity_id: 'sensor.home_precipitation_forecast',
-    state: '10分钟后开始下小雨，50分钟后就停了',
-    attributes: { '15:55': '0.00 mm', '16:00': '0.00 mm' },
-  };
-  const zero = await mount({ entity: 'weather.home' }, { states: allZero.hass.states });
+test('facts: precipitation briefing is decided by numeric readings, not summary text', async () => {
+  const base = makeHass();
+  // All-zero detail: hidden even though the summary announces rain.
+  const zero = await mount({ entity: 'weather.home' }, {
+    states: base.hass.states,
+    service: {
+      minutely_summary: '10分钟后开始下小雨',
+      minutely_detail: [
+        { fxTime: '2026-12-20T15:55:00+08:00', precip: 0 },
+        { fxTime: '2026-12-20T16:00:00+08:00', precip: 0 },
+      ],
+    },
+  });
   assert.equal(qa(zero.root, '.fact.brief').length, 0, 'an all-zero series means no rain to brief');
 
-  const dryText = makeHass();
-  dryText.hass.states['sensor.home_precipitation_forecast'] = {
-    entity_id: 'sensor.home_precipitation_forecast',
-    state: '未来两小时没有降水',
-    attributes: {},
-  };
-  const dry = await mount({ entity: 'weather.home' }, { states: dryText.hass.states, locale: { language: 'zh-Hans' } });
-  assert.equal(qa(dry.root, '.fact.brief').length, 0);
+  // No detail at all: hidden regardless of the summary language.
+  const noDetail = await mount({ entity: 'weather.home' }, {
+    states: base.hass.states,
+    service: { minutely_summary: '未来两小时没有降水' },
+    locale: { language: 'zh-Hans' },
+  });
+  assert.equal(qa(noDetail.root, '.fact.brief').length, 0);
 
-  const englishDry = makeHass();
-  englishDry.hass.states['sensor.home_precipitation_forecast'] = {
-    entity_id: 'sensor.home_precipitation_forecast',
-    state: 'No precipitation in the next 2 hours',
-    attributes: {},
-  };
-  const dryEn = await mount({ entity: 'weather.home' }, { states: englishDry.hass.states });
-  assert.equal(qa(dryEn.root, '.fact.brief').length, 0);
-
-  const wet = makeHass();
-  wet.hass.states['sensor.home_precipitation_forecast'] = {
-    entity_id: 'sensor.home_precipitation_forecast',
-    state: '未来两小时没有降水',
-    attributes: { '15:55': '0.00 mm', '16:00': '0.20 mm' },
-  };
-  const rainy = await mount({ entity: 'weather.home' }, { states: wet.hass.states, locale: { language: 'zh-Hans' } });
+  // Any positive reading wins; the summary is only shown as text.
+  const rainy = await mount({ entity: 'weather.home' }, {
+    states: base.hass.states,
+    service: {
+      minutely_summary: '未来两小时没有降水',
+      minutely_detail: [{ fxTime: '2026-12-20T16:00:00+08:00', precip: 0.2 }],
+    },
+    locale: { language: 'zh-Hans' },
+  });
   const brief = q(rainy.root, '.fact.brief');
   assert.ok(brief, 'readings that show rain win over a stale summary');
   assert.equal(brief.textContent.trim(), '简报');
   assert.equal(brief.getAttribute('title'), '未来两小时没有降水');
+});
+
+// ---------------------------------------------------------------- service-backed extras & pickers
+
+/** 48 hourly / 10 daily rows by default — enough for the 48h picker choice. */
+function longForecastCalls(hours = 48) {
+  const hourly = Array.from({ length: hours }, (_, i) => ({
+    datetime: iso(now.getTime() + i * HOUR),
+    condition: 'sunny',
+    temperature: 10 + i,
+    precipitation: i === 3 ? 0.6 : 0,
+  }));
+  const daily = Array.from({ length: 10 }, (_, i) => ({
+    datetime: iso(now.getTime() + i * 24 * HOUR),
+    condition: 'sunny',
+    templow: 5 + i,
+    temperature: 16 + i,
+  }));
+  return async (msg) => {
+    if (msg.domain === 'qweather_pro') return { response: {} };
+    const type = msg.service_data.type;
+    return { response: { [msg.target.entity_id]: { forecast: type === 'daily' ? daily : hourly } } };
+  };
+}
+
+test('pickers: qweather_pro only, options filtered by real data, counts persist in localStorage', async () => {
+  globalThis.localStorage.clear();
+  const callWS = longForecastCalls();
+  const { root, card } = await mount({ entity: 'weather.home' }, { callWS });
+  assert.equal(qa(root, '.hour').length, 10, 'default 10 hours');
+  assert.equal(qa(root, '.day').length, 6, 'default 6 days');
+  assert.equal(qa(root, '.count-picker').length, 2);
+
+  q(root, '.hours-picker .count-chip').click();
+  await settle(card);
+  assert.deepEqual(qa(root, '.hours-picker .count-menu button').map((b) => b.textContent.trim()), ['10h', '24h', '48h'], 'choices follow the rows actually available');
+  qa(root, '.hours-picker .count-menu button')[2].click();
+  await settle(card);
+  assert.equal(qa(root, '.hour').length, 48);
+  assert.equal(q(root, '.hours-picker .count-chip').textContent.trim(), '48h');
+  assert.equal(globalThis.localStorage.getItem('glass-weather-card:hours:weather.home'), '48');
+
+  q(root, '.days-picker .count-chip').click();
+  await settle(card);
+  assert.deepEqual(qa(root, '.days-picker .count-menu button').map((b) => b.textContent.trim()), ['6d', '10d'], 'days start at 6');
+  qa(root, '.days-picker .count-menu button')[1].click();
+  await settle(card);
+  assert.equal(qa(root, '.day').length, 10);
+  assert.equal(globalThis.localStorage.getItem('glass-weather-card:days:weather.home'), '10');
+
+  const again = await mount({ entity: 'weather.home' }, { callWS: longForecastCalls() });
+  assert.equal(qa(again.root, '.hour').length, 48, 'count comes back from localStorage');
+  assert.equal(qa(again.root, '.day').length, 10);
+
+  const generic = await mount();
+  assert.equal(q(generic.root, '.count-picker'), null, 'generic weather entities never see the pickers');
+  globalThis.localStorage.clear();
+});
+
+test('pickers: hourly picker hides until the integration exposes 48h or more', async () => {
+  globalThis.localStorage.clear();
+  const { root } = await mount({ entity: 'weather.home' }, { callWS: longForecastCalls(24) });
+  assert.equal(q(root, '.hours-picker'), null, 'no 48h/72h/168h -> no hourly picker');
+  assert.equal(qa(root, '.hour').length, 10, 'default 10 hours still shown');
+  assert.ok(q(root, '.days-picker'), 'day picker remains when ten days exist');
+  globalThis.localStorage.clear();
+});
+
+test('pickers: ten days scroll inside a six-row viewport with faded edges', async () => {
+  globalThis.localStorage.clear();
+  const callWS = longForecastCalls();
+  const { root, card } = await mount({ entity: 'weather.home' }, { callWS });
+  q(root, '.days-picker .count-chip').click();
+  await settle(card);
+  qa(root, '.days-picker .count-menu button')[1].click();
+  await settle(card);
+  const days = q(root, '.days');
+  Object.defineProperty(days, 'scrollHeight', { configurable: true, get: () => 410 });
+  Object.defineProperty(days, 'clientHeight', { configurable: true, get: () => 252 });
+  days.dispatchEvent(new Event('scroll'));
+  await settle(card);
+  assert.match(days.getAttribute('data-more'), /bottom/);
+  days.scrollTop = 120;
+  days.dispatchEvent(new Event('scroll'));
+  await settle(card);
+  assert.match(days.getAttribute('data-more'), /top/);
+  assert.match(days.getAttribute('data-more'), /bottom/);
+  days.scrollTop = 158;
+  days.dispatchEvent(new Event('scroll'));
+  await settle(card);
+  assert.equal(days.getAttribute('data-more'), 'top');
+
+  const rows = qa(days, '.day');
+  assert.equal(rows.length, 10);
+  for (const row of rows) row.getBoundingClientRect = () => ({ height: 40 });
+  days.style.rowGap = '4px';
+  card.syncDayViewport();
+  assert.equal(days.style.maxHeight, '260px', 'the six-row viewport follows the rendered row height, not a fixed pixel cap');
+  q(root, '.days-picker .count-chip').click();
+  await settle(card);
+  qa(root, '.days-picker .count-menu button')[0].click();
+  await settle(card);
+  assert.equal(q(root, '.days').style.maxHeight, '', 'six days fit without a clipped viewport');
+  globalThis.localStorage.clear();
+});
+
+test('place picker: qweather_pro locations switch the entity shown and persist per card', async () => {
+  globalThis.localStorage.clear();
+  const SZ = 'weather.qweather_pro_shen_zhen_weather';
+  const XA = 'weather.qweather_pro_xi_an_weather';
+  const states = {
+    [SZ]: {
+      entity_id: SZ, state: 'sunny', last_changed: '2026-12-18T05:00:00.000Z',
+      attributes: { temperature: 21.4, temperature_unit: '°C', city: '深圳', humidity: 60 },
+    },
+    [XA]: {
+      entity_id: XA, state: 'cloudy', last_changed: '2026-12-18T05:00:00.000Z',
+      attributes: { temperature: 8.6, temperature_unit: '°C', city: '西安', humidity: 40 },
+    },
+  };
+  const entities = {
+    [SZ]: { platform: 'qweather_pro', device_id: 'dev-sz' },
+    [XA]: { platform: 'qweather_pro', device_id: 'dev-xa' },
+  };
+  const requests = [];
+  const makeCallWS = () => async (msg) => {
+    requests.push(msg);
+    if (msg.domain === 'qweather_pro') return { response: {} };
+    const id = msg.target.entity_id;
+    const base = id === XA ? 5 : 20;
+    if (msg.service_data.type === 'daily') {
+      return { response: { [id]: { forecast: Array.from({ length: 10 }, (_, i) => ({ datetime: iso(now.getTime() + i * 24 * HOUR), condition: 'sunny', templow: base + i, temperature: base + 5 + i })) } } };
+    }
+    return { response: { [id]: { forecast: Array.from({ length: 48 }, (_, i) => ({ datetime: iso(now.getTime() + i * HOUR), condition: 'sunny', temperature: base + i })) } } };
+  };
+  const overrides = () => ({ states, entities, callWS: makeCallWS(), locale: { language: 'zh-Hans' } });
+  const { root, card } = await mount({ entity: SZ }, overrides());
+  assert.equal(q(root, '.temp').textContent.trim(), '21°');
+  const pickers = qa(root, '.now-controls .count-picker');
+  assert.equal(pickers.length, 3);
+  assert.deepEqual(pickers.map((p) => p.classList.contains('place-picker') ? 'place' : p.classList.contains('days-picker') ? 'days' : 'hours'), ['place', 'hours', 'days'], 'top to bottom: place, hours, days');
+  assert.equal(q(root, '.place-picker .count-chip').textContent.trim(), '深圳');
+
+  q(root, '.place-picker .count-chip').click();
+  await settle(card);
+  assert.deepEqual(qa(root, '.place-picker .count-menu button').map((b) => b.textContent.trim()), ['深圳', '西安']);
+  qa(root, '.place-picker .count-menu button')[1].click();
+  await settle(card);
+  assert.equal(q(root, '.temp').textContent.trim(), '9°', 'switching shows the picked location');
+  assert.equal(q(root, '.place-picker .count-chip').textContent.trim(), '西安');
+  assert.equal(globalThis.localStorage.getItem(`glass-weather-card:place:${SZ}`), XA);
+  assert.ok(requests.some((r) => r.domain === 'qweather_pro' && r.target.entity_id === XA), 'service calls follow the picked location');
+  assert.ok(requests.some((r) => r.domain === 'weather' && r.target.entity_id === XA), 'forecasts follow the picked location');
+
+  const again = await mount({ entity: SZ }, overrides());
+  assert.equal(q(again.root, '.temp').textContent.trim(), '9°', 'the picked location persists');
+  assert.equal(q(again.root, '.place-picker .count-chip').textContent.trim(), '西安');
+
+  // A separate card config keeps its own place.
+  const first = await mount({ entity: SZ }, overrides());
+  q(first.root, '.place-picker .count-chip').click();
+  await settle(first.card);
+  qa(first.root, '.place-picker .count-menu button')[0].click();
+  await settle(first.card);
+  assert.equal(globalThis.localStorage.getItem(`glass-weather-card:place:${SZ}`), null, 'picking the configured entity clears the override');
+  assert.equal(q(first.root, '.temp').textContent.trim(), '21°');
+  globalThis.localStorage.clear();
+});
+
+test('place switch: the card stays in place and only its content is refreshed', async () => {
+  globalThis.localStorage.clear();
+  const SZ = 'weather.qweather_pro_shen_zhen_weather';
+  const XA = 'weather.qweather_pro_xi_an_weather';
+  const states = {
+    [SZ]: {
+      entity_id: SZ, state: 'sunny', last_changed: '2026-12-18T05:00:00.000Z',
+      attributes: { temperature: 21.4, temperature_unit: '°C', city: '深圳', humidity: 60 },
+    },
+    [XA]: {
+      entity_id: XA, state: 'cloudy', last_changed: '2026-12-18T05:00:00.000Z',
+      attributes: { temperature: 8.6, temperature_unit: '°C', city: '西安', humidity: 40 },
+    },
+  };
+  const entities = {
+    [SZ]: { platform: 'qweather_pro', device_id: 'dev-sz' },
+    [XA]: { platform: 'qweather_pro', device_id: 'dev-xa' },
+  };
+  const pending = [];
+  const makeCallWS = () => (msg) => {
+    const id = msg.target.entity_id;
+    const answer = () => {
+      if (msg.domain === 'qweather_pro') return { response: { warning: [], minutely_summary: '', minutely_detail: [], indices: [], aqi: null } };
+      const base = id === XA ? 5 : 20;
+      if (msg.service_data.type === 'daily') {
+        return { response: { [id]: { forecast: Array.from({ length: 10 }, (_, i) => ({ datetime: iso(now.getTime() + i * 24 * HOUR), condition: 'sunny', templow: base + i, temperature: base + 5 + i })) } } };
+      }
+      return { response: { [id]: { forecast: Array.from({ length: 48 }, (_, i) => ({ datetime: iso(now.getTime() + i * HOUR), condition: 'sunny', temperature: base + i })) } } };
+    };
+    if (id !== XA) return Promise.resolve(answer());
+    return new Promise((resolve) => pending.push(() => resolve(answer())));
+  };
+  const { root, card } = await mount({ entity: SZ }, { states, entities, callWS: makeCallWS(), locale: { language: 'zh-Hans' } });
+  const before = { hours: qa(root, '.hour'), days: qa(root, '.day'), daysBox: q(root, '.days'), hoursBox: q(root, '.hours'), weather: q(root, '.weather') };
+  assert.equal(before.hours.length, 10);
+  assert.equal(before.days.length, 6);
+  assert.equal(q(root, '.temp').textContent.trim(), '21°');
+  assert.equal(q(root, '.hour .htemp').textContent.trim(), '20°');
+
+  q(root, '.place-picker .count-chip').click();
+  await settle(card);
+  qa(root, '.place-picker .count-menu button')[1].click();
+  await card.updateComplete;
+  await new Promise((r) => setTimeout(r, 0));
+
+  // Before the new location's responses arrive: live values follow the picked
+  // entity, but the old forecast content and its DOM stay untouched (no collapse).
+  assert.equal(q(root, '.temp').textContent.trim(), '9°');
+  assert.equal(q(root, '.place-picker .count-chip').textContent.trim(), '西安');
+  assert.equal(q(root, '.days'), before.daysBox, 'daily list container is not rebuilt');
+  assert.equal(q(root, '.hours'), before.hoursBox, 'hourly strip container is not rebuilt');
+  assert.equal(q(root, '.weather'), before.weather, 'card frame is not rebuilt');
+  assert.deepEqual(qa(root, '.hour'), before.hours, 'old hours stay on screen while loading');
+  assert.deepEqual(qa(root, '.day'), before.days, 'old days stay on screen while loading');
+  assert.ok(q(root, '.days-picker'), 'pickers stay visible during the switch');
+  assert.equal(q(root, '.hour .htemp').textContent.trim(), '20°', 'old hourly values stay until the new ones land');
+  assert.equal(pending.length, 4, 'four requests are in flight for the picked location');
+
+  pending.splice(0).forEach((fn) => fn());
+  await settle(card);
+  assert.equal(qa(root, '.hour').length, 10);
+  assert.equal(qa(root, '.day').length, 6);
+  assert.equal(q(root, '.hour .htemp').textContent.trim(), '5°', 'hourly values come from the picked location');
+  assert.equal(q(root, '.day .dhigh').textContent.trim(), '10°', 'daily values come from the picked location');
+  assert.deepEqual(qa(root, '.hour'), before.hours, 'hourly items are updated in place, not re-created');
+  assert.deepEqual(qa(root, '.day'), before.days, 'daily rows are updated in place, not re-created');
+  assert.equal(q(root, '.days'), before.daysBox, 'daily list container is reused after the data lands');
+  assert.equal(q(root, '.weather'), before.weather, 'card frame is reused after the data lands');
+  globalThis.localStorage.clear();
+});
+
+test('place picker: hidden for a single qweather location and for generic weather entities', async () => {
+  globalThis.localStorage.clear();
+  const SZ = 'weather.qweather_pro_shen_zhen_weather';
+  const one = {
+    states: { [SZ]: { entity_id: SZ, state: 'sunny', last_changed: '2026-12-18T05:00:00.000Z', attributes: { temperature: 21, temperature_unit: '°C', city: '深圳' } } },
+    entities: { [SZ]: { platform: 'qweather_pro', device_id: 'dev-sz' } },
+  };
+  const { root } = await mount({ entity: SZ }, one);
+  assert.equal(q(root, '.place-picker'), null, 'a single qweather location has nothing to switch');
+
+  const generic = await mount({ entity: 'weather.home' }, { entities: { 'weather.home': { platform: 'met', device_id: 'dev-met' } } });
+  assert.equal(q(generic.root, '.now-controls'), null, 'generic entities render no controls column');
+  assert.equal(q(generic.root, '.place-picker'), null);
+  assert.equal(q(generic.root, '.count-picker'), null);
+});
+
+test('service calls: fast extras and slow indices/AQI have independent TTLs', async () => {
+  const base = makeHass();
+  const calls = [];
+  const service = { warning: [], indices: [], aqi: { aqi: 42, level: 1 } };
+  const { card, hass } = await mount({ entity: 'weather.home' }, {
+    states: base.hass.states,
+    service,
+    callWS: async (msg) => {
+      calls.push(msg);
+      if (msg.domain === 'qweather_pro') {
+        const payload = {};
+        for (const key of msg.service_data.keys) if (key in service) payload[key] = service[key];
+        return { response: payload };
+      }
+      return base.hass.callWS(msg);
+    },
+  });
+  const fast = () => calls.filter((c) => c.domain === 'qweather_pro' && c.service_data.keys.includes('warning')).length;
+  const slow = () => calls.filter((c) => c.domain === 'qweather_pro' && c.service_data.keys.includes('indices')).length;
+  assert.equal(fast(), 1);
+  assert.equal(slow(), 1);
+  card.hass = { ...hass };
+  await settle(card);
+  assert.equal(fast(), 1, 'the 1-minute cache holds on a plain hass update');
+  assert.equal(slow(), 1);
+  card.extrasAt = 0;
+  card.indicesAt = Date.now();
+  card.hass = { ...hass };
+  await settle(card);
+  assert.equal(fast(), 2, 'only the fast block refreshes');
+  assert.equal(slow(), 1, 'the 30-minute block stays cached');
+});
+
+test('service AQI beats an explicitly configured sensor and needs no language mapping', async () => {
+  const base = makeHass();
+  base.hass.states['sensor.home_air_quality'] = {
+    entity_id: 'sensor.home_air_quality', state: '48', attributes: { aqi_value: 48, pm2p5: 23 },
+  };
+  const { root } = await mount({ entity: 'weather.home', air_quality_entity: 'sensor.home_air_quality' }, {
+    states: base.hass.states,
+    service: { aqi: { aqi: 75, level: '2', pm2p5: '23 μg/m³' } },
+    locale: { language: 'zh-Hans' },
+  });
+  const tile = q(root, '.detail.aqi');
+  assert.ok(tile);
+  assert.equal(q(tile, '.aqi-level').textContent, '良', 'AQI level 2 maps to the card language, not the raw text');
+  assert.match(tile.getAttribute('title'), /AQI 75/);
+  assert.match(tile.getAttribute('title'), /PM2\.5 23/);
 });
