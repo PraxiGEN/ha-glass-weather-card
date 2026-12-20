@@ -1117,17 +1117,30 @@ export class GlassWeatherCard extends LitElement {
 
   /** Upcoming hourly entries, capped by the locally chosen count. */
   private upcomingHours(now: Date): Forecast[] {
-    return this.hourlyEntries(now).slice(0, this.hourCount);
+    const entries = this.hourlyEntries(now);
+    return entries.slice(0, this.effectiveCount('hours', this.hourCount, entries.length));
   }
 
   /** Days, capped by the locally chosen count. */
   private forecastDays(): Forecast[] {
-    return this.dailyEntries().slice(0, this.dayCount);
+    const entries = this.dailyEntries();
+    return entries.slice(0, this.effectiveCount('days', this.dayCount, entries.length));
+  }
+
+  /** Rows actually shown for a count kind: the picked choice when the data
+   *  supports it, otherwise the largest supported choice, or all rows when
+   *  the data cannot fill even the smallest choice (no option is offered). */
+  private effectiveCount(kind: 'hours' | 'days', current: number, total: number) {
+    const choices = (kind === 'hours' ? HOUR_CHOICES : DAY_CHOICES).filter((n) => n <= total);
+    if (!choices.length) return total;
+    return choices.includes(current) ? current : choices[choices.length - 1];
   }
 
   /** Pill column beside the temperature: qweather_pro place, hour-count and
-   *  day-count pickers, top to bottom (matching the hourly strip above the
-   *  daily list). Generic weather entities render none. */
+   *  day-count pills, top to bottom (matching the hourly strip above the
+   *  daily list). The pills are permanent for qweather_pro: a pill whose
+   *  choices are missing stays as a static readout instead of disappearing.
+   *  Generic weather entities render none. */
   private renderNowControls(now: Date) {
     const place = this.renderPlacePicker();
     const days = this.renderCountPicker('days', this.dayCount, this.dailyCount());
@@ -1141,13 +1154,37 @@ export class GlassWeatherCard extends LitElement {
       </div>`;
   }
 
+  /** True for qweather_pro-backed cards: the entity registry names the
+   *  platform; a successful get_weather call is the fallback when the registry
+   *  is unavailable. */
+  private isQweather() {
+    const hass = this._hass;
+    const reg = hass?.entities;
+    const base = this.config.entity;
+    const active = this.activeEntity;
+    if (reg?.[base]?.platform === 'qweather_pro' || reg?.[active]?.platform === 'qweather_pro') return true;
+    if (reg?.[base]?.platform) return false;
+    return this.serviceOk;
+  }
+
   /** qweather_pro-only place switcher: one chip lists every location weather
-   *  entity of the integration; choosing one swaps the entity shown by the card. */
+   *  entity of the integration; choosing one swaps the entity shown by the card.
+   *  Always shown for qweather_pro; with a single location it is a static
+   *  readout without a menu. */
   private renderPlacePicker() {
     const places = this.places();
-    if (places.length < 2) return nothing;
+    if (!places.length) return nothing;
     const active = this.activeEntity;
     const current = places.find((p) => p.id === active) ?? places[0];
+    if (places.length < 2) {
+      return html`
+        <div class="count-picker place-picker">
+          <span class="count-chip static place-chip" aria-label=${this.t('picker.placeAria')} title=${this.t('picker.placeAria')}>
+            <ha-icon icon="mdi:map-marker"></ha-icon>
+            <span class="place-name">${current.name}</span>
+          </span>
+        </div>`;
+    }
     return html`
       <div class="count-picker place-picker">
         <button type="button" class="count-chip place-chip" aria-label=${this.t('picker.placeAria')} title=${this.t('picker.placeAria')}
@@ -1173,26 +1210,32 @@ export class GlassWeatherCard extends LitElement {
     this.refresh();
   }
 
-  /** In-card count picker. Only rendered for qweather_pro (service call succeeded).
-   *  Hours offer 48h+ only when qweather_pro actually exposes more than 24 hourly
-   *  rows; otherwise the picker is hidden rather than offering 10h/24h alone. */
+  /** In-card count pill. Only rendered for qweather_pro; always shown there.
+   *  Choices cover the built-in counts the data can satisfy (hours 10/24/48/
+   *  72/168, days 6/10). With no supported choice the pill stays as a static
+   *  readout of the rows actually shown. */
   private renderCountPicker(kind: 'hours' | 'days', current: number, total: number) {
-    if (!this.serviceOk) return nothing;
+    if (!this.isQweather()) return nothing;
     const choices = (kind === 'hours' ? HOUR_CHOICES : DAY_CHOICES).filter((n) => n <= total);
-    if (kind === 'hours' && !choices.some((n) => n > 24)) return nothing;
-    if (choices.length < 2) return nothing;
     const suffix = kind === 'hours' ? 'h' : 'd';
     const hint = this.t(kind === 'hours' ? 'picker.hoursAria' : 'picker.daysAria');
+    const shown = this.effectiveCount(kind, current, total);
+    if (!choices.length) {
+      return html`
+        <div class="count-picker ${kind}-picker">
+          <span class="count-chip static" aria-label=${hint} title=${hint}>${shown}${suffix}</span>
+        </div>`;
+    }
     return html`
       <div class="count-picker ${kind}-picker">
         <button type="button" class="count-chip" aria-label=${hint} title=${hint}
           @click=${() => { this.openPicker = this.openPicker === kind ? undefined : kind; this.requestUpdate(); }}>
-          ${current}${suffix} <ha-icon icon="mdi:chevron-down"></ha-icon>
+          ${shown}${suffix} <ha-icon icon="mdi:chevron-down"></ha-icon>
         </button>
         ${this.openPicker === kind
           ? html`<div class="count-menu" role="menu">
               ${choices.map((n) => html`
-                <button type="button" role="menuitem" class=${n === current ? 'active' : ''}
+                <button type="button" role="menuitem" class=${n === shown ? 'active' : ''}
                   @click=${() => this.chooseCount(kind, n)}>${n}${suffix}</button>`)}
             </div>`
           : nothing}
