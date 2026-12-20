@@ -33,11 +33,11 @@ Works with any Home Assistant `weather` entity; with QWeather Pro (`qweather_pro
 
 - 🥂 **Liquid Glass look**: frosted glass styling that follows the HA theme by default (light / dark can be forced), with an optional Flatwhite page backdrop.
 - 📐 **Wide / narrow adaptive**: the wide layout spreads out lifestyle indices and details; narrow viewports collapse into a compact layout.
-- 🕐 **Hourly strip**: current plus the next 10 hours by default; when QWeather Pro provides more than 24 hours of data, switch between 10 / 24 / 48 / 72 / 168 hours. Rain is shown only from 0.2 mm.
-- 📊 **Daily temperature-range bars**: 6 days by default with a 6 / 10-day switch when 10 days of data is available; the 10-day list scrolls within a six-row viewport with faded edges. Highs and lows share one scale, with a "Now" marker.
+- 🕐 **Hourly strip**: current plus the next 10 hours by default; QWeather Pro offers the 10 / 24 / 48 / 72 / 168-hour switches its data actually supports (e.g. 24 hours of data can switch between 10 / 24 hours). Rain is shown only from 0.2 mm.
+- 📊 **Daily temperature-range bars**: 6 days by default with a 6 / 10-day switch drawn from the days actually available: 3 days of data shows 3, up to 7 days shows 6; the 10-day list scrolls within a six-row viewport with faded edges. Highs and lows share one scale, with a "Now" marker.
 - ⚠️ **Alert & precipitation briefings**: two-character pills for active alerts and the next two hours of precipitation, hidden when empty; tap to open the full details popup.
 - 🌤️ **Lifestyle index strip**: four indices on one row in the wide footer; tap to open a popup with all indices.
-- 🎛️ **Controls beside the temperature**: QWeather Pro with multiple locations gets a place chip that switches locations without rebuilding the card; hour / day count chips remember the choice per entity. Hidden for generic weather entities.
+- 🎛️ **Controls beside the temperature**: QWeather Pro always shows the place / hour / day pills: a single location renders the place pill as a static readout, multiple locations switch without rebuilding the card; hour / day count pills follow the available data and remember the choice per entity, falling back to a static count when no option fits. Hidden for generic weather entities.
 - 🛠️ **Visual editor**: pick the weather entity, details style, appearance mode, backdrop and effects when adding the card.
 
 ## 📦 Installation
@@ -60,7 +60,7 @@ The card is **not yet listed in the default HACS marketplace**; add it as a cust
 1. Download `glass-weather-card.js` from [Releases](https://github.com/PraxiGEN/ha-glass-weather-card/releases).
 2. Copy the file into the `www/` folder under your Home Assistant configuration directory (`<config>`); create it first if it does not exist.
 3. Open [Resources](https://my.home-assistant.io/redirect/lovelace_resources/): go to **Settings > Dashboards > ⋮ > Resources** and click **+ Add resource**.
-4. Set the resource URL to `/local/glass-weather-card.js?v=1.1.0`, choose **JavaScript Module** as the resource type, and click **Save**.
+4. Set the resource URL to `/local/glass-weather-card.js?v=1.1.1`, choose **JavaScript Module** as the resource type, and click **Save**.
 
 ### Add the Card
 
