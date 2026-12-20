@@ -12,7 +12,7 @@ Works with any Home Assistant `weather` entity; with QWeather Pro (`qweather_pro
 
 | Generic (narrow) | QWeather (narrow) | QWeather (wide, dark) |
 | --- | --- | --- |
-| <a href="img/通用-窄版-天气.jpeg"><img src="img/通用-窄版-天气.jpeg" alt="Glass Weather Card, generic weather entity narrow" width="240"></a> | <a href="img/Glass-窄版-和风.jpeg"><img src="img/Glass-窄版-和风.jpeg" alt="Glass Weather Card, QWeather narrow" width="240"></a> | <a href="img/Glass-宽版-深色.jpeg"><img src="img/Glass-宽版-深色.jpeg" alt="Glass Weather Card, wide dark" width="240"></a> |
+| <a href="img/通用-窄版-天气.jpeg"><img src="img/通用-窄版-天气.jpeg" alt="Glass Weather Card, generic weather entity narrow" width="170"></a> | <a href="img/Glass-窄版-和风.jpeg"><img src="img/Glass-窄版-和风.jpeg" alt="Glass Weather Card, QWeather narrow" width="170"></a> | <a href="img/Glass-宽版-深色.jpeg"><img src="img/Glass-宽版-深色.jpeg" alt="Glass Weather Card, wide dark" width="480"></a> |
 
 ## ✨ Core Features
 
