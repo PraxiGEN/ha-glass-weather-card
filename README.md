@@ -78,7 +78,7 @@ entity: weather.forecast_home   # replace with your weather entity
 appearance: auto                # auto / light / dark
 effects: full                   # full / reduced
 backdrop: weather               # stone / coffee / sky / weather
-air_quality_entity: sensor.forecast_home_air_quality  # optional
+# air_quality_entity: sensor.forecast_home_air_quality  # optional fallback, only used when the service has no AQI
 ```
 
 | Option | Values | Description |
@@ -87,11 +87,11 @@ air_quality_entity: sensor.forecast_home_air_quality  # optional
 | `appearance` | `auto` (default), `light`, `dark` | Follows the Home Assistant theme, or forces light / dark |
 | `effects` | `full` (default), `reduced` | `reduced` drops backdrop blur and layered shadows, for weaker devices |
 | `backdrop` | `stone`, `coffee`, `sky`, `weather` | Optional page backdrop behind the glass; omitted means none, `weather` adapts to condition and time of day |
-| `air_quality_entity` | `sensor.*` | Optional air-quality sensor used only as an AQI fallback (QWeather Pro service data takes priority); YAML-only — no longer offered in the editor, and companion sensors are not guessed automatically |
+| `air_quality_entity` | `sensor.*` | Optional sensor used only as a fallback when the QWeather Pro service returns no usable AQI; YAML-only — not offered in the editor, and companion sensors are not guessed automatically |
 | `details_style` | `auto` (default), `tiles`, `capsules` | `auto` uses capsules at container widths ≤640 px and 2×2 tiles on wider cards; either can be forced |
 | `name` | string | Kept for backward config compatibility; the card shows no title |
 
-Forecasts are read via `weather.get_forecasts`; with QWeather Pro entities, alerts, precipitation briefings, lifestyle indices and air quality come from the `qweather_pro.get_weather` service, and blocks are hidden automatically when another integration lacks the data. Air quality falls back to the sensor set in `air_quality_entity`.
+Forecasts are read via `weather.get_forecasts`; with QWeather Pro entities, alerts, precipitation briefings, lifestyle indices and air quality come from the `qweather_pro.get_weather` service (AQI prefers the service data), and blocks are hidden automatically when another integration lacks the data. Only when the service returns no usable AQI and `air_quality_entity` is explicitly set in YAML does the card fall back to that sensor; the editor does not offer this option and companion sensors are never guessed.
 
 ## 🔗 More
 
