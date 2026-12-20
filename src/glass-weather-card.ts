@@ -5,8 +5,6 @@ import glassCss from './glass.css';
 import standaloneCss from './standalone.css';
 import { Lighting } from './light';
 import { hasMessage, tr } from './i18n';
-import { resolveAirQualityEntity } from './air-quality';
-import { resolveCompanionEntity } from './companions';
 import type { Entity, Hass } from './types';
 
 /**
@@ -33,7 +31,7 @@ export interface WeatherConfig {
   effects?: 'full' | 'reduced';
   /** Optional Flatwhite page backdrop painted behind the glass (`stone` | `coffee` | `sky` | `weather`). */
   backdrop?: 'stone' | 'coffee' | 'sky' | 'weather';
-  /** Optional air-quality sensor; when omitted the companion `sensor.<base>_air_quality` is picked up automatically. */
+  /** Optional air-quality sensor, kept for hand-written YAML configs; the visual editor no longer offers it. */
   air_quality_entity?: string;
   /** `auto` (default) shows compact icon + value capsules on narrow cards (≤640px container) and labelled 2×2 tiles on wider ones; `tiles` / `capsules` force one at every width. */
   details_style?: 'auto' | 'tiles' | 'capsules';
@@ -125,7 +123,6 @@ const WARNING_COLORS: Record<string, string> = {
 const WARNING_LEVEL_COLORS: Record<string, string> = {
   minor: '#3b82f6', moderate: '#d4a400', severe: '#f97316', extreme: '#e5483c',
 };
-const WARNING_NONE = new Set(['', 'unknown', 'unavailable', 'none', 'without_warning', '无预警']);
 
 /** Lifestyle index type → MDI icon (qweather_pro `indices[].type`). */
 const LIFE_ICONS: Record<string, string> = {
@@ -135,9 +132,6 @@ const LIFE_ICONS: Record<string, string> = {
   ac: 'mdi:air-conditioner', gls: 'mdi:sunglasses', mu: 'mdi:lipstick', dc: 'mdi:hanger',
   ptfc: 'mdi:car-outline', fsh: 'mdi:shield-sun-outline',
 };
-/** Minutely summaries that promise no precipitation when the sensor has no series attributes. */
-const NO_PRECIP_RE = /无降水|无雨|无雪|不会(?:下雨|下雪|有雨|有雪|降水)|没有(?:降水|雨|雪)|no (?:rain|snow|precipitation)|without (?:rain|precipitation)|won't (?:rain|snow)|not (?:raining|snowing)/i;
-
 /** Chip label for a lifestyle index: drop the trailing "指数" / "Index" so it stays short. */
 function lifeShortTitle(title: string): string {
   return title.replace(/\s*指数\s*$/, '').replace(/\s+index\s*$/i, '').trim() || title;
@@ -148,8 +142,8 @@ const LIFE_FEATURED = [
   'drsg', 'flu', 'sport', 'cw', 'uv', 'comf', 'ag', 'air', 'ac', 'gls',
   'mu', 'dc', 'ptfc', 'trav', 'fishing', 'fsh',
 ];
-/** Number of common indices kept in the strip; the popup lists every index. */
-const LIFE_STRIP_MAX = 3;
+/** Number of common indices kept in the single-row strip; the popup lists every index. */
+const LIFE_STRIP_MAX = 4;
 
 /** Pick the everyday indices for the fixed (non-scrolling) strip in priority
  *  order; other or unknown types only fill vacant slots. */
@@ -279,6 +273,18 @@ function clockText(v: unknown): string {
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }
 
+/** Local "HH:MM" from an ISO timestamp (qweather_pro `fxTime`) or a plain clock string.
+ *  ISO values carry an offset, so slicing the string would show the wrong hour. */
+function localClock(v: unknown): string {
+  const s = cleanText(v);
+  if (!s) return '';
+  const date = new Date(s);
+  if (Number.isFinite(date.getTime())) {
+    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  }
+  return clockText(s);
+}
+
 /** A real weather condition state: non-empty and not Home Assistant's "unavailable" placeholders. */
 function conditionState(v: unknown): string | undefined {
   const s = typeof v === 'string' ? v.trim() : '';
@@ -361,7 +367,74 @@ interface LifeIndex {
   text?: string;
 }
 
+/** Raw warning entry from the qweather_pro `get_weather` service (`warning` block). */
+interface RawWarning {
+  title?: string;
+  type_name?: string;
+  color?: string;
+  level?: string;
+  text?: string;
+  instruction?: string;
+  sender?: string;
+  issued?: string;
+}
+
+/** One qweather_pro `minutely_detail` reading (5-minute steps). */
+interface RawMinutely {
+  fxTime?: string;
+  precip?: string | number;
+}
+
 const FORECAST_TTL = 30 * 60000;
+/** Warnings and precipitation briefings change fast; lifestyle indices and AQI do not. */
+const EXTRA_TTL = 60000;
+const SLOW_TTL = 30 * 60000;
+/** Card-local count choices, filtered against how many entries the forecast actually has. */
+const HOUR_CHOICES = [10, 24, 48, 72, 168];
+const DAY_CHOICES = [6, 10];
+
+function countKey(kind: 'hours' | 'days', entityId: string) {
+  return `glass-weather-card:${kind}:${entityId}`;
+}
+
+function readCount(kind: 'hours' | 'days', entityId: string, fallback: number, choices: number[]): number {
+  try {
+    const raw = globalThis.localStorage?.getItem(countKey(kind, entityId));
+    const value = Number(raw);
+    return raw && choices.includes(value) ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveCount(kind: 'hours' | 'days', entityId: string, value: number) {
+  try {
+    globalThis.localStorage?.setItem(countKey(kind, entityId), String(value));
+  } catch {
+    // Browsers with storage disabled simply fall back to the defaults next load.
+  }
+}
+
+function placeKey(entityId: string) {
+  return `glass-weather-card:place:${entityId}`;
+}
+
+function readPlace(entityId: string): string {
+  try {
+    return globalThis.localStorage?.getItem(placeKey(entityId)) || '';
+  } catch {
+    return '';
+  }
+}
+
+function savePlace(entityId: string, value: string) {
+  try {
+    if (value) globalThis.localStorage?.setItem(placeKey(entityId), value);
+    else globalThis.localStorage?.removeItem(placeKey(entityId));
+  } catch {
+    // Browsers with storage disabled keep the default configured entity.
+  }
+}
 
 export class GlassWeatherCard extends LitElement {
   static styles = unsafeCSS(weatherCss + '\n' + glassCss + '\n' + standaloneCss);
@@ -377,9 +450,24 @@ export class GlassWeatherCard extends LitElement {
   private lighting?: Lighting;
   private hoursObserver?: ResizeObserver;
   private rowDrag?: { row: HTMLElement; x: number; left: number; moved: boolean };
+  /** Everything below comes from qweather_pro's `get_weather` service, never from
+   *  guessed companion sensor ids. Generic weather entities simply have none. */
+  private warnings: RawWarning[] = [];
+  private minutelyDetail: RawMinutely[] = [];
+  private minutelySummary = '';
+  private aqiBlock: Record<string, any> | null = null;
   private indices: LifeIndex[] = [];
+  private extrasFor = '';
+  private extrasAt = 0;
   private indicesFor = '';
   private indicesAt = 0;
+  private serviceOk = false;
+  /** Locally persisted display counts; only qweather_pro cards expose the pickers. */
+  private hourCount = 10;
+  private dayCount = 6;
+  /** qweather_pro location picked from the place chip; empty means the configured entity. */
+  private placeEntity = '';
+  private openPicker?: 'place' | 'hours' | 'days';
   private popup?: 'warning' | 'briefing' | 'life';
   private popupFocus = '';
   private suppressRowClick = false;
@@ -398,13 +486,8 @@ export class GlassWeatherCard extends LitElement {
     const entityChanged = this.config.entity !== config.entity;
     this.config = { ...config };
     if (entityChanged) {
-      this.fetchedFor = '';
-      this.fetchedAt = 0;
-      this.daily = [];
-      this.hourly = [];
-      this.indicesFor = '';
-      this.indicesAt = 0;
-      this.indices = [];
+      this.placeEntity = readPlace(this.config.entity);
+      this.resetEntityState();
     }
     this.syncEffects();
     this.refresh();
@@ -423,11 +506,8 @@ export class GlassWeatherCard extends LitElement {
     this.syncEffects();
     this.observeHours();
     if (!this.timer) {
-      this.timer = setInterval(() => {
-        this.fetchedAt = 0;
-        this.indicesAt = 0;
-        this.refresh();
-      }, FORECAST_TTL);
+      // Each fetcher enforces its own TTL; the tick only gives fast data a chance to refresh.
+      this.timer = setInterval(() => this.refresh(), EXTRA_TTL / 2);
     }
     this.refresh();
   }
@@ -453,7 +533,9 @@ export class GlassWeatherCard extends LitElement {
 
   protected updated(_changed: PropertyValues) {
     this.observeHours();
+    this.syncDayViewport();
     this.updateHourEdges();
+    this.updateDayEdges();
     this.openPopupElement();
   }
 
@@ -513,11 +595,10 @@ export class GlassWeatherCard extends LitElement {
     const details = this.detailItems(a);
     const hours = this.upcomingHours(now);
     const life = featuredLife(this.indices);
-    // Wide panels pin a few common lifestyle indices under the week list;
-    // without any, the sunrise / sunset strip keeps that spot (and the sun
-    // pills stay hidden).
-    const sun = life.length ? [] : this.sunParts(a);
-    const hasAside = life.length > 0 || sun.length > 0;
+    // The sidebar footer is exclusively for qweather_pro lifestyle indices.
+    // Generic weather entities keep the area empty (their sunrise / sunset /
+    // moon phase already live in the facts row).
+    const hasAside = life.length > 0;
     const detailStyle = normalizeDetailsStyle(this.config.details_style);
     const capsules = detailStyle === 'capsules';
     const hasSide = days.length > 0 || hasAside;
@@ -540,16 +621,19 @@ export class GlassWeatherCard extends LitElement {
         : nothing}
       <article class=${classes} aria-label=${this.t('aria.weather', { temp: tempText, unit: unit.replace('°', ''), condition: condText })}>
         <div class="left">
-          <button class="now" type="button" aria-label=${this.t('aria.openDetails')} @click=${this.openMoreInfo}>
-            ${cond
-              ? html`<span class="glyph" style=${styleMap({ '--tint': look.tint })}><ha-icon icon=${look.glyph}></ha-icon></span>`
-              : nothing}
-            <div class="reading">
-              <span class="temp">${tempText}</span>
-              ${condText ? html`<span class="cond">${condText}</span>` : nothing}
-              ${rangeText ? html`<span class="range">${rangeText}</span>` : nothing}
-            </div>
-          </button>
+          <div class="now-row">
+            <button class="now" type="button" aria-label=${this.t('aria.openDetails')} @click=${this.openMoreInfo}>
+              ${cond
+                ? html`<span class="glyph" style=${styleMap({ '--tint': look.tint })}><ha-icon icon=${look.glyph}></ha-icon></span>`
+                : nothing}
+              <div class="reading">
+                <span class="temp">${tempText}</span>
+                ${condText ? html`<span class="cond">${condText}</span>` : nothing}
+                ${rangeText ? html`<span class="range">${rangeText}</span>` : nothing}
+              </div>
+            </button>
+            ${this.renderNowControls(now)}
+          </div>
           ${facts.length
             ? html`<div class="facts"
                 @wheel=${this.onRowWheel}
@@ -565,7 +649,7 @@ export class GlassWeatherCard extends LitElement {
         ${hasSide
           ? html`<div class="side">
               ${days.length ? this.renderDays(a, days) : nothing}
-              ${hasAside ? this.renderAside(life, sun) : nothing}
+              ${hasAside ? this.renderAside(life) : nothing}
             </div>`
           : nothing}
       </article>
@@ -714,56 +798,41 @@ export class GlassWeatherCard extends LitElement {
     return facts;
   }
 
-  /** Active weather warning from the companion warning sensor (qweather_pro: "气象预警"), if any. */
+  /** Active weather warning from qweather_pro's service `warning` block. An empty
+   *  array means no warning — no state string, no language-specific blacklist. */
   private warningInfo(): WarningInfo | undefined {
-    const hass = this._hass;
-    const id = resolveCompanionEntity(this.config.entity, hass, ['weather_warnings', 'warnings', 'warning_info']);
-    const state = id ? hass?.states[id] : undefined;
-    if (!state) return undefined;
-    const text = String(state.state ?? '').trim();
-    if (WARNING_NONE.has(text.toLowerCase()) || WARNING_NONE.has(text)) return undefined;
-    const a = state.attributes ?? {};
-    const label = cleanText(a.title ?? text) || text;
-    const body = cleanText(a.text);
+    const w = this.warnings[0];
+    if (!w) return undefined;
+    const label = cleanText(w.title) || cleanText(w.type_name) || this.t('facts.warnings');
+    const body = cleanText(w.text);
     return {
       label,
       title: body ? `${label} — ${body}` : label,
-      color: WARNING_COLORS[String(a.color ?? '').toLowerCase()] ?? WARNING_LEVEL_COLORS[String(a.level ?? '').toLowerCase()] ?? '#f97316',
+      color: WARNING_COLORS[String(w.color ?? '').toLowerCase()] ?? WARNING_LEVEL_COLORS[String(w.level ?? '').toLowerCase()] ?? '#f97316',
       text: body || undefined,
-      instruction: cleanText(a.instruction) || undefined,
-      sender: cleanText(a.sender) || undefined,
-      issued: cleanText(a.issued) || undefined,
-      typeName: cleanText(a.type_name) || undefined,
+      instruction: cleanText(w.instruction) || undefined,
+      sender: cleanText(w.sender) || undefined,
+      issued: cleanText(w.issued) || undefined,
+      typeName: cleanText(w.type_name) || undefined,
     };
   }
 
-  /** Minutely precipitation briefing from the companion forecast sensor
-   * (qweather_pro: "降水简报" — the state is the summary and its time-keyed
-   * "HH:MM": "0.12 mm" attributes are the next two hours in 5-minute steps). */
+  /** Minutely precipitation briefing from qweather_pro's `minutely_detail` block.
+   *  Visibility is decided by the numeric readings only; the summary text is
+   *  display-only and never interpreted, so it works in every language. */
   private briefingInfo(): BriefingInfo | undefined {
-    const hass = this._hass;
-    const id = resolveCompanionEntity(this.config.entity, hass, ['precipitation_forecast', 'precipitation_summary']);
-    const state = id ? hass?.states[id] : undefined;
-    if (!state) return undefined;
-    const summary = cleanText(state.state);
-    if (!summary || WARNING_NONE.has(summary.toLowerCase()) || WARNING_NONE.has(summary)) return undefined;
+    if (!this.minutelyDetail.length) return undefined;
     const series: BriefingPoint[] = [];
-    let unit = 'mm';
-    // Insertion order is chronological; only "HH:MM" reading attributes qualify.
-    for (const [key, raw] of Object.entries(state.attributes ?? {})) {
-      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(key)) continue;
-      const value = num(raw);
+    for (const item of this.minutelyDetail) {
+      const value = num(item?.precip);
       if (value === undefined || value < 0) continue;
-      const text = cleanText(raw);
-      const suffix = text.replace(/^[+-]?\d+(?:\.\d+)?\s*/, '').trim();
-      if (suffix) unit = suffix;
-      series.push({ time: key, value, text: text || `${value} ${unit}` });
+      const time = localClock(item?.fxTime);
+      if (!time) continue;
+      series.push({ time, value, text: `${value.toFixed(1)} mm` });
     }
-    // Hide the pill when the next two hours carry no precipitation at all:
-    // an all-zero series, or (without readings) a summary that says so.
-    const wet = series.length ? series.some((point) => point.value > 0) : !NO_PRECIP_RE.test(summary);
-    if (!wet) return undefined;
-    return { summary, series, unit };
+    if (!series.some((point) => point.value > 0)) return undefined;
+    const summary = this.minutelySummary || this.t('dialog.next2h');
+    return { summary, series, unit: 'mm' };
   }
 
   // ---------------------------------------------------------------- detail popup
@@ -1023,12 +1092,23 @@ export class GlassWeatherCard extends LitElement {
       </div>`;
   }
 
-  /** Air-quality sensor: explicit config, else the companion entity integrations such as
-   * qweather_pro create next to the weather entity (`sensor.<base>_air_quality`). */
+  /** Air quality: qweather_pro's service block first, then an explicitly configured
+   *  sensor. Companion sensor names are never guessed. */
   private airQuality(): { value: number; level?: string; pm25?: number } | undefined {
     const hass = this._hass;
+    const block = this.aqiBlock;
+    if (block) {
+      const value = num(block.aqi);
+      if (value !== undefined) {
+        const lvl = num(block.level);
+        const level = lvl !== undefined && Number.isInteger(lvl) && lvl >= 1 && lvl <= 6
+          ? this.t(AQI_LEVEL_KEYS[lvl - 1])
+          : this.t(aqiBand(value).labelKey);
+        return { value, level, pm25: num(block.pm2p5) ?? num(block.pm25) };
+      }
+    }
     if (!hass) return undefined;
-    const id = resolveAirQualityEntity(this.config.entity, this.config.air_quality_entity, hass);
+    const id = this.config.air_quality_entity;
     const state = id ? hass.states[id] : undefined;
     if (!state) return undefined;
     const a = state.attributes ?? {};
@@ -1051,53 +1131,153 @@ export class GlassWeatherCard extends LitElement {
     return { value, level, pm25 };
   }
 
-  /** Upcoming hourly entries with a usable timestamp (now plus the next 9). */
-  private upcomingHours(now: Date): Forecast[] {
+  /** Hourly entries with a usable timestamp, newest first. */
+  private hourlyEntries(now: Date): Forecast[] {
     const since = now.getTime() - 30 * 60000;
-    return this.hourly
-      .filter((h) => {
-        const t = new Date(h.datetime).getTime();
-        return Number.isFinite(t) && t > since;
-      })
-      .slice(0, 10);
+    return this.hourly.filter((h) => {
+      const t = new Date(h.datetime).getTime();
+      return Number.isFinite(t) && t > since;
+    });
   }
 
   /** Days with a usable timestamp; entries missing values keep their row but hide the missing bits. */
+  private dailyEntries(): Forecast[] {
+    return this.daily.filter((d) => Number.isFinite(new Date(d.datetime).getTime()));
+  }
+
+  private hourlyCount(now: Date) { return this.hourlyEntries(now).length; }
+  private dailyCount() { return this.dailyEntries().length; }
+
+  /** Upcoming hourly entries, capped by the locally chosen count. */
+  private upcomingHours(now: Date): Forecast[] {
+    return this.hourlyEntries(now).slice(0, this.hourCount);
+  }
+
+  /** Days, capped by the locally chosen count. */
   private forecastDays(): Forecast[] {
-    return this.daily.filter((d) => Number.isFinite(new Date(d.datetime).getTime())).slice(0, 6);
+    return this.dailyEntries().slice(0, this.dayCount);
+  }
+
+  /** Pill column beside the temperature: qweather_pro place, hour-count and
+   *  day-count pickers, top to bottom (matching the hourly strip above the
+   *  daily list). Generic weather entities render none. */
+  private renderNowControls(now: Date) {
+    const place = this.renderPlacePicker();
+    const days = this.renderCountPicker('days', this.dayCount, this.dailyCount());
+    const hours = this.renderCountPicker('hours', this.hourCount, this.hourlyCount(now));
+    if (place === nothing && days === nothing && hours === nothing) return nothing;
+    return html`
+      <div class="now-controls">
+        ${place}
+        ${hours}
+        ${days}
+      </div>`;
+  }
+
+  /** qweather_pro-only place switcher: one chip lists every location weather
+   *  entity of the integration; choosing one swaps the entity shown by the card. */
+  private renderPlacePicker() {
+    const places = this.places();
+    if (places.length < 2) return nothing;
+    const active = this.activeEntity;
+    const current = places.find((p) => p.id === active) ?? places[0];
+    return html`
+      <div class="count-picker place-picker">
+        <button type="button" class="count-chip place-chip" aria-label=${this.t('picker.placeAria')} title=${this.t('picker.placeAria')}
+          @click=${() => { this.openPicker = this.openPicker === 'place' ? undefined : 'place'; this.requestUpdate(); }}>
+          <ha-icon icon="mdi:map-marker"></ha-icon>
+          <span class="place-name">${current.name}</span>
+          <ha-icon icon="mdi:chevron-down"></ha-icon>
+        </button>
+        ${this.openPicker === 'place'
+          ? html`<div class="count-menu place-menu" role="menu">
+              ${places.map((p) => html`
+                <button type="button" role="menuitem" class=${p.id === active ? 'active' : ''}
+                  @click=${() => this.choosePlace(p.id)}>${p.name}</button>`)}
+            </div>`
+          : nothing}
+      </div>`;
+  }
+
+  private choosePlace(entityId: string) {
+    this.placeEntity = entityId === this.config.entity ? '' : entityId;
+    savePlace(this.config.entity, this.placeEntity);
+    this.beginEntitySwitch();
+    this.refresh();
+  }
+
+  /** In-card count picker. Only rendered for qweather_pro (service call succeeded).
+   *  Hours offer 48h+ only when qweather_pro actually exposes more than 24 hourly
+   *  rows; otherwise the picker is hidden rather than offering 10h/24h alone. */
+  private renderCountPicker(kind: 'hours' | 'days', current: number, total: number) {
+    if (!this.serviceOk) return nothing;
+    const choices = (kind === 'hours' ? HOUR_CHOICES : DAY_CHOICES).filter((n) => n <= total);
+    if (kind === 'hours' && !choices.some((n) => n > 24)) return nothing;
+    if (choices.length < 2) return nothing;
+    const suffix = kind === 'hours' ? 'h' : 'd';
+    return html`
+      <div class="count-picker ${kind}-picker">
+        <button type="button" class="count-chip" aria-label=${this.t(kind === 'hours' ? 'picker.hoursAria' : 'picker.daysAria')}
+          @click=${() => { this.openPicker = this.openPicker === kind ? undefined : kind; this.requestUpdate(); }}>
+          ${current}${suffix} <ha-icon icon="mdi:chevron-down"></ha-icon>
+        </button>
+        ${this.openPicker === kind
+          ? html`<div class="count-menu" role="menu">
+              ${choices.map((n) => html`
+                <button type="button" role="menuitem" class=${n === current ? 'active' : ''}
+                  @click=${() => this.chooseCount(kind, n)}>${n}${suffix}</button>`)}
+            </div>`
+          : nothing}
+      </div>`;
+  }
+
+  private chooseCount(kind: 'hours' | 'days', value: number) {
+    if (kind === 'hours') this.hourCount = value;
+    else this.dayCount = value;
+    saveCount(kind, this.activeEntity, value);
+    this.openPicker = undefined;
+    const strip = this.renderRoot.querySelector<HTMLElement>(kind === 'hours' ? '.hours' : '.days');
+    if (strip) {
+      if (kind === 'hours') strip.scrollLeft = 0;
+      else strip.scrollTop = 0;
+    }
+    this.requestUpdate();
   }
 
   /** Hours: horizontally scrollable strip with fading edges. */
   private renderHours(upcoming: Forecast[]) {
     const hourFmt = new Intl.DateTimeFormat(this.locale, { hour: '2-digit' });
     return html`
-      <div class="hours" aria-label=${this.t('aria.nextHours')}
-        @scroll=${this.updateHourEdges}
-        @wheel=${this.onRowWheel}
-        @pointerdown=${this.onRowPointerDown}
-        @pointermove=${this.onRowPointerMove}
-        @pointerup=${this.onRowPointerEnd}
-        @pointercancel=${this.onRowPointerEnd}
-      >
-        ${upcoming.map((h, i) => {
-          const when = new Date(h.datetime);
-          const cond = conditionState(h.condition);
-          const l = cond ? this.look(cond, when) : undefined;
-          const p = num(h.precipitation);
-          const rain = p !== undefined && p >= 0.2 ? p.toFixed(1) : '';
-          const temp = num(h.temperature);
-          return html`
-            <div class="hour">
-              <span class="htime">${i === 0 ? this.t('common.now') : hourFmt.format(when)}</span>
-              <span class="hglyph" style=${styleMap(l ? { '--tint': l.tint } : {})}>${l ? html`<ha-icon icon=${l.glyph}></ha-icon>` : nothing}</span>
-              <span class="rain">${rain}</span>
-              <span class="htemp">${temp === undefined ? '–' : `${Math.round(temp)}°`}</span>
-            </div>`;
-        })}
+      <div class="hours-block">
+        <div class="hours" aria-label=${this.t('aria.nextHours')}
+          @scroll=${this.updateHourEdges}
+          @wheel=${this.onRowWheel}
+          @pointerdown=${this.onRowPointerDown}
+          @pointermove=${this.onRowPointerMove}
+          @pointerup=${this.onRowPointerEnd}
+          @pointercancel=${this.onRowPointerEnd}
+        >
+          ${upcoming.map((h, i) => {
+            const when = new Date(h.datetime);
+            const cond = conditionState(h.condition);
+            const l = cond ? this.look(cond, when) : undefined;
+            const p = num(h.precipitation);
+            const rain = p !== undefined && p >= 0.2 ? p.toFixed(1) : '';
+            const temp = num(h.temperature);
+            return html`
+              <div class="hour">
+                <span class="htime">${i === 0 ? this.t('common.now') : hourFmt.format(when)}</span>
+                <span class="hglyph" style=${styleMap(l ? { '--tint': l.tint } : {})}>${l ? html`<ha-icon icon=${l.glyph}></ha-icon>` : nothing}</span>
+                <span class="rain">${rain}</span>
+                <span class="htemp">${temp === undefined ? '–' : `${Math.round(temp)}°`}</span>
+              </div>`;
+          })}
+        </div>
       </div>`;
   }
 
-  /** Days: one shared min..max scale across the days that actually report temperatures. */
+  /** Days: one shared min..max scale across the days that actually report temperatures.
+   *  Ten days scroll inside a six-row viewport with faded top/bottom edges. */
   private renderDays(a: Record<string, any>, days: Forecast[]) {
     const lows = days.map((d) => num(d.templow)).filter((v): v is number => v !== undefined);
     const highs = days.map((d) => num(d.temperature)).filter((v): v is number => v !== undefined);
@@ -1108,7 +1288,8 @@ export class GlassWeatherCard extends LitElement {
     const dayFmt = new Intl.DateTimeFormat(this.locale, { weekday: 'short' });
     const current = num(a.temperature);
     return html`
-      <div class="days" aria-label=${this.t('aria.nextDays')}>
+      <div class="days-block">
+        <div class="days" aria-label=${this.t('aria.nextDays')} @scroll=${this.updateDayEdges}>
         ${days.map((d, i) => {
           const when = new Date(d.datetime);
           const noon = new Date(when);
@@ -1143,74 +1324,116 @@ export class GlassWeatherCard extends LitElement {
               <span class="dhigh">${high === undefined ? '–' : `${Math.round(high)}°`}</span>
             </div>`;
         })}
+        </div>
       </div>`;
   }
 
-  /** Wide-card sidebar parts under the week list: sunrise / sunset / daylight strip.
-   * Each part only when the value is usable; the whole strip is hidden on vertical cards via CSS. */
-  private sunParts(a: Record<string, any>): TemplateResult[] {
-    const today = this.daily[0];
-    const sunrise = clockText(a.sunrise ?? today?.sunrise);
-    const sunset = clockText(a.sunset ?? today?.sunset);
-    const sun: TemplateResult[] = [];
-    if (sunrise) {
-      sun.push(html`
-        <span class="sunit" title=${this.t('aside.sunrise')}>
-          <span class="slabel"><ha-icon icon="mdi:weather-sunset-up"></ha-icon><span>${this.t('aside.sunrise')}</span></span>
-          <span class="sval">${sunrise}</span>
-        </span>`);
-    }
-    if (sunset) {
-      sun.push(html`
-        <span class="sunit" title=${this.t('aside.sunset')}>
-          <span class="slabel"><ha-icon icon="mdi:weather-sunset-down"></ha-icon><span>${this.t('aside.sunset')}</span></span>
-          <span class="sval">${sunset}</span>
-        </span>`);
-    }
-    const riseMin = clockMinutes(sunrise);
-    const setMin = clockMinutes(sunset);
-    if (riseMin !== undefined && setMin !== undefined) {
-      const len = (setMin - riseMin + 1440) % 1440;
-      sun.push(html`
-        <span class="sunit" title=${this.t('aside.daylight')}>
-          <span class="slabel"><ha-icon icon="mdi:weather-sunny"></ha-icon><span>${this.t('aside.daylight')}</span></span>
-          <span class="sval">${this.t('aside.daylightValue', { h: Math.floor(len / 60), m: String(len % 60).padStart(2, '0') })}</span>
-        </span>`);
-    }
-    return sun;
-  }
-
-  /** Wide-card sidebar footer: a fixed row of common lifestyle indices (each
-   * opens the full index list) or, when there are none, the sun strip. */
-  private renderAside(life: LifeIndex[], sun: TemplateResult[]) {
-    if (life.length) {
-      return html`
-        <div class="aside">
-          <div class="life" aria-label=${this.t('aria.lifeIndices')}>
-            ${life.map((item) => {
-              const label = `${item.title}${item.brf ? ` · ${item.brf}` : ''}`;
-              return html`
-                <button type="button" class="life-chip" title=${label} aria-label=${label} @click=${() => this.openPopup('life', item.type)}>
-                  <ha-icon icon=${LIFE_ICONS[item.type] ?? 'mdi:heart-pulse'}></ha-icon>
-                  <span class="life-chip-text">
-                    <span class="life-chip-title">${lifeShortTitle(item.title)}</span>
-                    ${item.brf ? html`<span class="life-chip-brf">${item.brf}</span>` : nothing}
-                  </span>
-                </button>`;
-            })}
-          </div>
-        </div>`;
-    }
+  /** Wide-card sidebar footer: a single row of four common lifestyle indices.
+   *  When the weather entity has no indices, no footer is rendered at all. */
+  private renderAside(life: LifeIndex[]) {
     return html`
       <div class="aside">
-        <div class="sun">${sun}</div>
+        <div class="life" aria-label=${this.t('aria.lifeIndices')}>
+          ${life.map((item) => {
+            const label = `${item.title}${item.brf ? ` · ${item.brf}` : ''}`;
+            return html`
+              <button type="button" class="life-chip" title=${label} aria-label=${label} @click=${() => this.openPopup('life', item.type)}>
+                <ha-icon icon=${LIFE_ICONS[item.type] ?? 'mdi:heart-pulse'}></ha-icon>
+                <span class="life-chip-text">
+                  <span class="life-chip-title">${lifeShortTitle(item.title)}</span>
+                  ${item.brf ? html`<span class="life-chip-brf">${item.brf}</span>` : nothing}
+                </span>
+              </button>`;
+          })}
+        </div>
       </div>`;
   }
 
   // ---------------------------------------------------------------- data
 
+  /** Entity currently shown: the configured weather entity, or the qweather_pro
+   *  location picked with the place chip (persisted per configured entity). */
+  private get activeEntity(): string {
+    const base = this.config.entity;
+    const chosen = this.placeEntity;
+    if (!chosen || chosen === base) return base;
+    const hass = this._hass;
+    if (!hass) return chosen;
+    const reg = hass.entities;
+    if (reg?.[base] && reg[base].platform !== 'qweather_pro') return base;
+    if (reg && reg[chosen] && reg[chosen].platform !== 'qweather_pro') return base;
+    if (!hass.states?.[chosen]) return base;
+    return chosen;
+  }
+
   private get entity(): Entity | undefined {
-    return this._hass?.states[this.config.entity];
+    return this._hass?.states[this.activeEntity];
+  }
+
+  private resetEntityState() {
+    this.fetchedFor = '';
+    this.fetchedAt = 0;
+    this.daily = [];
+    this.hourly = [];
+    this.warnings = [];
+    this.minutelyDetail = [];
+    this.minutelySummary = '';
+    this.aqiBlock = null;
+    this.indices = [];
+    this.extrasFor = '';
+    this.extrasAt = 0;
+    this.indicesFor = '';
+    this.indicesAt = 0;
+    this.serviceOk = false;
+    this.openPicker = undefined;
+    const entityId = this.activeEntity;
+    this.hourCount = readCount('hours', entityId, 10, HOUR_CHOICES);
+    this.dayCount = readCount('days', entityId, 6, DAY_CHOICES);
+  }
+
+  /** Switching between qweather_pro locations keeps the rendered content on
+   *  screen (stale-while-revalidate) so the card never collapses and rebuilds
+   *  while the picked location loads: only the fetch tracking is cleared so the
+   *  new entity is fetched at once, stale in-flight responses are already
+   *  dropped by the activeEntity checks, and the stored counts follow the new
+   *  entity. */
+  private beginEntitySwitch() {
+    this.fetchedFor = '';
+    this.fetchedAt = 0;
+    this.extrasFor = '';
+    this.extrasAt = 0;
+    this.indicesFor = '';
+    this.indicesAt = 0;
+    this.openPicker = undefined;
+    const entityId = this.activeEntity;
+    this.hourCount = readCount('hours', entityId, 10, HOUR_CHOICES);
+    this.dayCount = readCount('days', entityId, 6, DAY_CHOICES);
+  }
+
+  /** qweather_pro weather entities this card can switch between. Empty for a
+   *  generic weather entity, so the place chip stays hidden there. */
+  private places(): { id: string; name: string }[] {
+    const hass = this._hass;
+    const base = this.config.entity;
+    const reg = hass?.entities;
+    if (!hass || !reg || reg[base]?.platform !== 'qweather_pro') return [];
+    return Object.keys(reg)
+      .filter((id) => id.startsWith('weather.') && reg[id]?.platform === 'qweather_pro' && hass.states?.[id])
+      .map((id) => ({ id, name: this.placeName(id) }));
+  }
+
+  private placeName(id: string) {
+    const hass = this._hass;
+    const city = hass?.states?.[id]?.attributes?.city;
+    if (typeof city === 'string' && city.trim()) return city.trim();
+    const dev = hass?.devices?.[hass?.entities?.[id]?.device_id ?? ''];
+    const devName = typeof dev?.name === 'string' ? dev.name.replace(/^QWeather Pro\s+/i, '').trim() : '';
+    if (devName) return devName;
+    const fn = hass?.states?.[id]?.attributes?.friendly_name;
+    if (typeof fn === 'string' && fn.trim()) {
+      return fn.trim().replace(/^QWeather Pro\s+/i, '').replace(/\s*(天气|weather)$/i, '');
+    }
+    return id;
   }
 
   private get locale() {
@@ -1256,37 +1479,65 @@ export class GlassWeatherCard extends LitElement {
   }
 
   private refresh() {
-    if (this.config.entity) {
+    if (this.activeEntity) {
       void this.fetchForecasts();
-      void this.fetchIndices();
+      void this.fetchExtras();
+      void this.fetchSlow();
     }
     this.requestUpdate();
   }
 
-  /** Lifestyle indices (穿衣 / 洗车 / 运动 …) from qweather_pro's `get_weather`
-   * service; other weather integrations simply fail the call and stay without
-   * the block. Cached like forecasts and reset when the entity changes. */
-  private async fetchIndices() {
+  /** Single qweather_pro service call. Other integrations fail it and keep the
+   *  plain weather-card layout. */
+  private callWeather(keys: string[]): Promise<any> {
     const hass = this._hass;
-    const e = this.entity;
-    if (!e || !hass?.callWS) return;
-    const entityId = this.config.entity;
-    if (this.indicesFor === entityId && Date.now() - this.indicesAt < FORECAST_TTL) return;
+    if (!hass?.callWS) return Promise.reject(new Error('callWS unavailable'));
+    return hass.callWS({
+      type: 'call_service',
+      domain: 'qweather_pro',
+      service: 'get_weather',
+      service_data: { keys },
+      target: { entity_id: this.activeEntity },
+      return_response: true,
+    });
+  }
+
+  /** Fast block: warnings and the minutely precipitation briefing (1-minute TTL).
+   *  Visibility is derived from the service arrays/numbers, never from text. */
+  private async fetchExtras() {
+    const entityId = this.activeEntity;
+    if (!this.entity || !this._hass?.callWS) return;
+    if (this.extrasFor === entityId && Date.now() - this.extrasAt < EXTRA_TTL) return;
+    this.extrasFor = entityId;
+    this.extrasAt = Date.now();
+    try {
+      const r = await this.callWeather(['warning', 'minutely_summary', 'minutely_detail']);
+      if (this.activeEntity !== entityId) return;
+      const payload = (r?.response ?? r) ?? {};
+      this.warnings = Array.isArray(payload.warning) ? payload.warning : [];
+      this.minutelySummary = cleanText(payload.minutely_summary);
+      this.minutelyDetail = Array.isArray(payload.minutely_detail) ? payload.minutely_detail : [];
+      this.serviceOk = true;
+    } catch {
+      if (this.activeEntity !== entityId) return;
+    }
+    this.requestUpdate();
+  }
+
+  /** Slow block: lifestyle indices and AQI (30-minute TTL). */
+  private async fetchSlow() {
+    const entityId = this.activeEntity;
+    if (!this.entity || !this._hass?.callWS) return;
+    if (this.indicesFor === entityId && Date.now() - this.indicesAt < SLOW_TTL) return;
     this.indicesFor = entityId;
     this.indicesAt = Date.now();
     let items: LifeIndex[] = [];
+    let aqi: Record<string, any> | null = null;
     try {
-      const r = await hass.callWS({
-        type: 'call_service',
-        domain: 'qweather_pro',
-        service: 'get_weather',
-        service_data: { keys: ['indices'] },
-        target: { entity_id: entityId },
-        return_response: true,
-      });
-      if (this.config.entity !== entityId) return;
-      const payload = r?.response ?? r;
-      const raw = Array.isArray(payload?.indices) ? payload.indices : [];
+      const r = await this.callWeather(['indices', 'aqi']);
+      if (this.activeEntity !== entityId) return;
+      const payload = (r?.response ?? r) ?? {};
+      const raw = Array.isArray(payload.indices) ? payload.indices : [];
       items = raw
         .map((x: any): LifeIndex | undefined => {
           const title = cleanText(x?.title_cn ?? x?.title ?? x?.name);
@@ -1296,10 +1547,13 @@ export class GlassWeatherCard extends LitElement {
           return { type: cleanText(x?.type).toLowerCase(), title, brf, text: text || undefined };
         })
         .filter((x: LifeIndex | undefined): x is LifeIndex => !!x);
+      aqi = payload.aqi && typeof payload.aqi === 'object' ? payload.aqi : null;
+      this.serviceOk = true;
     } catch {
-      if (this.config.entity !== entityId) return;
+      if (this.activeEntity !== entityId) return;
     }
     this.indices = items;
+    this.aqiBlock = aqi;
     this.requestUpdate();
   }
 
@@ -1307,9 +1561,9 @@ export class GlassWeatherCard extends LitElement {
     const e = this.entity;
     const hass = this._hass;
     if (!e || !hass?.callWS) return;
-    const key = `${this.config.entity}|${e.last_changed ?? ''}`;
+    const key = `${this.activeEntity}|${e.last_changed ?? ''}`;
     if (this.fetchedFor === key && Date.now() - this.fetchedAt < FORECAST_TTL) return;
-    const entityId = this.config.entity;
+    const entityId = this.activeEntity;
     this.fetchedFor = key;
     this.fetchedAt = Date.now();
     const get = async (type: 'daily' | 'hourly') => {
@@ -1322,7 +1576,7 @@ export class GlassWeatherCard extends LitElement {
     };
     const [daily, hourly] = await Promise.all([get('daily'), get('hourly')]);
     // The entity may have changed while the forecast call was in flight.
-    if (this.config.entity !== entityId) return;
+    if (this.activeEntity !== entityId) return;
     this.daily = daily;
     this.hourly = hourly;
     this.requestUpdate();
@@ -1410,17 +1664,54 @@ export class GlassWeatherCard extends LitElement {
     else if (hours.hasAttribute('data-more')) hours.removeAttribute('data-more');
   };
 
+  /** Ten days overflow the six-row viewport: fade whichever edge has more rows. */
+  private updateDayEdges = () => {
+    const days = this.renderRoot.querySelector<HTMLElement>('.days');
+    if (!days) return;
+    const max = days.scrollHeight - days.clientHeight;
+    const top = days.scrollTop > 2;
+    const bottom = max - days.scrollTop > 2;
+    if (top || bottom) days.setAttribute('data-more', top ? (bottom ? 'top bottom' : 'top') : 'bottom');
+    else if (days.hasAttribute('data-more')) days.removeAttribute('data-more');
+  };
+
+  /** Rows are taller on narrow cards than on wide ones, so cap a longer list to
+   *  the real height of its first six rows instead of a hardcoded pixel value. */
+  private syncDayViewport() {
+    const days = this.renderRoot.querySelector<HTMLElement>('.days');
+    if (!days) return;
+    const rows = days.querySelectorAll<HTMLElement>('.day');
+    if (rows.length <= 6) {
+      if (days.style.maxHeight) days.style.maxHeight = '';
+      return;
+    }
+    const gap = parseFloat(getComputedStyle(days).rowGap) || 0;
+    let height = gap * 5;
+    for (let i = 0; i < 6; i += 1) height += rows[i].getBoundingClientRect().height;
+    if (height > 0) {
+      const next = `${Math.round(height)}px`;
+      if (days.style.maxHeight !== next) days.style.maxHeight = next;
+    }
+  }
+
   private observeHours() {
+    if (!this.isConnected || this.hoursObserver || typeof ResizeObserver === 'undefined') return;
     const hours = this.renderRoot.querySelector<HTMLElement>('.hours');
-    if (!this.isConnected || !hours || this.hoursObserver || typeof ResizeObserver === 'undefined') return;
-    this.hoursObserver = new ResizeObserver(this.updateHourEdges);
-    this.hoursObserver.observe(hours);
+    const days = this.renderRoot.querySelector<HTMLElement>('.days');
+    if (!hours && !days) return;
+    this.hoursObserver = new ResizeObserver(() => {
+      this.syncDayViewport();
+      this.updateHourEdges();
+      this.updateDayEdges();
+    });
+    if (hours) this.hoursObserver.observe(hours);
+    if (days) this.hoursObserver.observe(days);
   }
 
   // ---------------------------------------------------------------- actions & effects
 
   private openMoreInfo = () => {
-    const id = this.config.entity;
+    const id = this.activeEntity;
     if (id) this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId: id }, bubbles: true, composed: true }));
   };
 
