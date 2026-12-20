@@ -14,7 +14,10 @@ button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 }
 .left { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 
-/* Now */
+/* Now — the row holds the tappable reading plus the qweather_pro pill column
+ * that sits in the space to the right of the temperature. */
+.now-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.now-row > .now { flex: 1 1 auto; min-width: 0; }
 .now { -webkit-appearance: none; appearance: none; border: 0; background: none; padding: 0; text-align: left; display: flex; align-items: center; gap: 18px; border-radius: 22px; }
 .glyph { width: 84px; height: 84px; flex: none; display: grid; place-items: center; color: var(--tint); filter: drop-shadow(0 8px 18px color-mix(in srgb, var(--tint) 55%, transparent)); }
 .glyph ha-icon { --mdc-icon-size: 76px; }
@@ -44,8 +47,12 @@ button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .rain { font-size: 11.5px; font-weight: 700; color: var(--water); min-height: 13px; }
 .htemp { font-size: 15px; font-weight: 650; }
 
-/* Days */
-.days { display: grid; align-content: center; gap: 4px; min-width: 0; }
+/* Days — ten rows scroll inside the six-row viewport with faded edges. */
+.days { display: grid; align-content: start; gap: 4px; min-width: 0; overflow-y: auto; scrollbar-width: none; }
+.days::-webkit-scrollbar { display: none; }
+.days[data-more~='top'] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24px); mask-image: linear-gradient(to bottom, transparent, #000 24px); }
+.days[data-more~='bottom'] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent); }
+.days[data-more~='top'][data-more~='bottom'] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24px, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
 .day { display: grid; grid-template-columns: 52px 30px 44px 30px minmax(60px, 1fr) 30px; align-items: center; gap: 8px; padding: 8px 4px; font-variant-numeric: tabular-nums; }
 .day + .day { border-top: 1px solid var(--rim-low); }
 .dname { font-size: 15px; font-weight: 650; }
@@ -56,7 +63,7 @@ button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .dhigh { font-size: 15px; font-weight: 650; }
 .bar { position: relative; height: 6px; border-radius: 999px; background: var(--track); }
 .fill { position: absolute; top: 0; bottom: 0; border-radius: 999px; box-shadow: 0 0 10px -2px rgba(255, 255, 255, .5); }
-.dot { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px var(--glass-strong), 0 1px 4px rgba(0, 0, 0, .3); }
+.dot { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgba(20, 22, 28, .8), 0 1px 4px rgba(0, 0, 0, .35); }
 
 @container (max-width: 640px) {
   .weather { grid-template-columns: 1fr; }

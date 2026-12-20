@@ -16,4 +16,7 @@ export interface Hass {
   connection?: { connected?: boolean };
   callService?: (domain: string, service: string, data?: Record<string, unknown>) => Promise<unknown>;
   callWS?: (message: Record<string, unknown>) => Promise<any>;
+  /** Entity registry display entries the frontend caches on hass. */
+  entities?: Record<string, { entity_id?: string; platform?: string; device_id?: string; config_entry_id?: string; name?: string }>;
+  devices?: Record<string, { id?: string; name?: string; name_by_user?: string }>;
 }

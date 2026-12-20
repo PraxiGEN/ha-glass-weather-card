@@ -217,30 +217,28 @@
   box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .28), 0 1px 3px rgba(0, 0, 0, .35);
 }
 
-/* Right column: the week list plus the footer — lifestyle index chips when the
- * integration reports them (qweather_pro), otherwise the sunrise / sunset /
- * daylight strip. Vertical cards hide the whole footer; cards wider than 640px
- * show it under the week list. */
+/* Right column: the week list plus the footer — lifestyle index chips from
+ * qweather_pro's service. Generic weather entities render no footer at all.
+ * Vertical cards hide the footer; cards wider than 640px show it under the week. */
 .side { min-width: 0; }
 .aside { display: none; }
 .life {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 2px;
   min-width: 0;
-  overflow: hidden;
-  padding: 5px 6px;
+  padding: 4px;
   border-radius: 22px;
   background: var(--well);
   box-shadow: inset 0 0 0 1px var(--rim-low);
 }
 .life-chip {
-  flex: 1 1 0;
   min-width: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 4px 8px;
+  gap: 4px;
+  padding: 4px;
   border: 0;
   border-radius: 16px;
   background: transparent;
@@ -263,39 +261,85 @@
   color: var(--muted);
   white-space: nowrap;
 }
-.life-chip-brf { font-size: 12.5px; font-weight: 650; line-height: 1.2; white-space: nowrap; }
-.sun {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-  padding: 10px 8px;
-  border-radius: 22px;
-  background: var(--well);
-  box-shadow: inset 0 0 0 1px var(--rim-low);
-}
-.sunit {
+.life-chip-brf { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; font-weight: 650; line-height: 1.2; white-space: nowrap; }
+
+/* Count / place pickers (qweather_pro only): small chips stacked in the column
+ * beside the temperature (top to bottom: place, hours, days). A chip opens a
+ * row of valid choices. */
+.hours-block, .days-block { min-width: 0; }
+.now-controls {
+  flex: none;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 2px;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
   min-width: 0;
 }
-.slabel {
+.count-picker { position: relative; display: inline-flex; }
+.count-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1.2;
+  gap: 2px;
+  border: 0;
+  border-radius: 999px;
+  padding: 1px 6px 1px 8px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim-low);
   color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.slabel ha-icon { --mdc-icon-size: 15px; }
-.sval {
-  font-size: 14.5px;
-  font-weight: 650;
-  letter-spacing: -.01em;
+.count-chip ha-icon { --mdc-icon-size: 13px; }
+.place-chip { max-width: 104px; padding-left: 5px; }
+.place-chip > ha-icon:first-child { color: var(--water); }
+.place-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.count-menu {
+  position: absolute;
+  z-index: 6;
+  right: 0;
+  top: calc(100% + 4px);
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--glass-strong, var(--well));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .22), inset 0 0 0 1px var(--rim-low);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+.place-menu {
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  min-width: 100%;
+}
+.place-menu button {
+  padding: 5px 10px;
+  text-align: left;
+}
+.light .count-menu { background: rgba(250, 248, 245, .96); }
+.dark .count-menu { background: rgba(44, 34, 28, .96); }
+.count-menu button {
+  border: 0;
+  border-radius: 9px;
+  padding: 3px 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+.count-menu button.active { background: var(--well-hover); color: var(--fg); }
+@media (hover: hover) {
+  .count-chip:hover, .count-menu button:hover { color: var(--fg); }
 }
 
 @container (min-width: 641px) {
@@ -326,9 +370,9 @@
     row-gap: 16px;
     align-items: center;
   }
-  .weather.capsules .now { grid-area: now; }
+  .weather.capsules .now-row { grid-area: now; }
   .weather.capsules .facts { grid-area: facts; }
-  .weather.capsules .hours { grid-area: hours; align-self: end; }
+  .weather.capsules .hours-block { grid-area: hours; align-self: end; }
   .details.capsules {
     grid-area: details;
     display: flex;
@@ -370,6 +414,7 @@
   /* Between the vertical and the full wide layout the 2×2 tiles move beside the
    * temperature block (same slot as the capsules) instead of sitting under the
    * facts row: the labels shrink so the two columns fit the narrower card. */
+  .weather { grid-template-columns: minmax(0, 1.24fr) minmax(0, 1fr); }
   .left {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -381,26 +426,26 @@
     row-gap: 16px;
     align-items: center;
   }
-  .now { grid-area: now; }
+  .now-row { grid-area: now; gap: 6px; }
   .facts { grid-area: facts; }
-  .hours { grid-area: hours; align-self: end; }
+  .hours-block { grid-area: hours; align-self: end; }
   .details { grid-area: details; justify-self: end; align-self: center; }
 
   /* Tiles: the 1fr column beside the 2×2 is narrower than the full now block,
    * so the icon and temperature scale down a notch with the card width instead
    * of changing the two-column ratio. */
-  .weather:not(.capsules) .now { gap: clamp(8px, 1.2cqw, 14px); }
+  .weather:not(.capsules) .now { gap: clamp(8px, 1.1cqw, 14px); }
   .weather:not(.capsules) .glyph {
-    width: clamp(58px, 8.1cqw, 72px);
-    height: clamp(58px, 8.1cqw, 72px);
+    width: clamp(56px, 7.8cqw, 72px);
+    height: clamp(56px, 7.8cqw, 72px);
   }
-  .weather:not(.capsules) .glyph ha-icon { --mdc-icon-size: clamp(52px, 7.3cqw, 64px); }
-  .weather:not(.capsules) .temp { font-size: clamp(50px, 7.2cqw, 56px); }
+  .weather:not(.capsules) .glyph ha-icon { --mdc-icon-size: clamp(50px, 7cqw, 64px); }
+  .weather:not(.capsules) .temp { font-size: clamp(48px, 6.9cqw, 56px); }
   .weather:not(.capsules) .cond { font-size: 16px; }
 
   .details:not(.capsules) {
     gap: clamp(6px, .8cqw, 8px);
-    width: clamp(162px, 21.5cqw, 232px);
+    width: clamp(144px, 18.5cqw, 210px);
   }
   .details:not(.capsules) .detail {
     gap: 3px;
@@ -432,6 +477,35 @@
   }
 }
 
+@container (max-width: 360px) {
+  .now-row { gap: 6px; }
+  .now { gap: clamp(6px, 2cqw, 10px); }
+  .place-chip > ha-icon:first-child { display: none; }
+  .place-chip { padding-left: 7px; }
+  .temp { font-size: clamp(42px, 13cqw, 52px); }
+}
+
+@container (max-width: 320px) {
+  .now-row { gap: 4px; }
+  .glyph { width: 44px; height: 44px; }
+  .glyph ha-icon { --mdc-icon-size: 40px; }
+  .temp { font-size: 38px; }
+  .cond { font-size: 13px; }
+  .range { font-size: 11.5px; }
+  .now-controls { gap: 3px; }
+  .count-chip { font-size: 10px; padding: 0 4px; }
+}
+
+@container (min-width: 641px) and (max-width: 739px) {
+  .now-row { gap: 6px; }
+  .now { gap: 10px; }
+  .glyph { width: 58px; height: 58px; }
+  .glyph ha-icon { --mdc-icon-size: 52px; }
+  .temp { font-size: 46px; }
+  .cond { font-size: 15px; }
+  .range { font-size: 12.5px; }
+}
+
 @container (min-width: 1100px) {
   .left {
     display: grid;
@@ -446,10 +520,10 @@
     align-items: start;
   }
   .weather.capsules .left { grid-template-columns: minmax(0, 1fr) 248px; }
-  .now { grid-area: now; }
+  .now-row { grid-area: now; }
   .facts { grid-area: facts; }
   .details { grid-area: details; align-self: center; }
-  .hours { grid-area: hours; align-self: end; margin-top: 0; }
+  .hours-block { grid-area: hours; align-self: end; margin-top: 0; }
 
   /* Capsules: a compact 2×2 cluster of icon + value pills, right-aligned beside the
    * "now" block instead of the full-width 2×2 labelled tiles. */
@@ -498,7 +572,7 @@
    * layout, so the editor choice applies at every width. */
   .weather:is(.capsules, .auto) .left {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
       "now details"
       "facts facts"
@@ -507,8 +581,8 @@
     row-gap: 16px;
     align-items: center;
   }
+  .weather:is(.capsules, .auto) .now-row { grid-area: now; }
   .weather:is(.capsules, .auto) .now {
-    grid-area: now;
     gap: clamp(8px, 2.6cqw, 18px);
     min-width: 0;
   }
@@ -531,7 +605,7 @@
     margin-right: calc((clamp(52px, 17cqw, 84px) - clamp(46px, 15.4cqw, 76px)) / 2);
   }
   .weather:is(.capsules, .auto) .facts { grid-area: facts; }
-  .weather:is(.capsules, .auto) .hours { grid-area: hours; }
+  .weather:is(.capsules, .auto) .hours-block { grid-area: hours; }
   .weather:is(.capsules, .auto) .details .detail {
     flex-direction: row;
     justify-content: flex-start;
