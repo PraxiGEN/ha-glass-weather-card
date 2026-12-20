@@ -1182,9 +1182,10 @@ export class GlassWeatherCard extends LitElement {
     if (kind === 'hours' && !choices.some((n) => n > 24)) return nothing;
     if (choices.length < 2) return nothing;
     const suffix = kind === 'hours' ? 'h' : 'd';
+    const hint = this.t(kind === 'hours' ? 'picker.hoursAria' : 'picker.daysAria');
     return html`
       <div class="count-picker ${kind}-picker">
-        <button type="button" class="count-chip" aria-label=${this.t(kind === 'hours' ? 'picker.hoursAria' : 'picker.daysAria')}
+        <button type="button" class="count-chip" aria-label=${hint} title=${hint}
           @click=${() => { this.openPicker = this.openPicker === kind ? undefined : kind; this.requestUpdate(); }}>
           ${current}${suffix} <ha-icon icon="mdi:chevron-down"></ha-icon>
         </button>
