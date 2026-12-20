@@ -293,6 +293,7 @@
   white-space: nowrap;
 }
 .count-chip ha-icon { --mdc-icon-size: 13px; }
+.count-chip.static { padding-right: 8px; cursor: default; }
 .place-chip { max-width: 104px; padding-left: 5px; }
 .place-chip > ha-icon:first-child { color: var(--water); }
 .place-name {
@@ -339,7 +340,7 @@
 }
 .count-menu button.active { background: var(--well-hover); color: var(--fg); }
 @media (hover: hover) {
-  .count-chip:hover, .count-menu button:hover { color: var(--fg); }
+  button.count-chip:hover, .count-menu button:hover { color: var(--fg); }
 }
 
 @container (min-width: 641px) {
