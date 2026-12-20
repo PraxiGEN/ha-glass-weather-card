@@ -10,7 +10,9 @@
 
 适用于任意 Home Assistant `weather` 实体；搭配 QWeather Pro（`qweather_pro`）时还可读取预警、降水简报、生活指数与空气质量，并支持多地点一键切换。以独立 TypeScript + Lit 包重新实现，无第三方图表库依赖。
 
-<a href="img/Glass-窄版-白背景.jpeg"><img src="img/Glass-窄版-白背景.jpeg" alt="Glass Weather Card，窄版浅色" width="240"></a> <a href="img/Glass-窄版-背景.jpeg"><img src="img/Glass-窄版-背景.jpeg" alt="Glass Weather Card，窄版天气背景" width="240"></a> <a href="img/Glass-宽版-深色.jpeg"><img src="img/Glass-宽版-深色.jpeg" alt="Glass Weather Card，宽版深色" width="480"></a>
+| 通用（窄版） | 和风（窄版） | 和风（宽版·深色） |
+| --- | --- | --- |
+| <a href="img/通用-窄版-天气.jpeg"><img src="img/通用-窄版-天气.jpeg" alt="Glass Weather Card，通用天气实体窄版" width="240"></a> | <a href="img/Glass-窄版-和风.jpeg"><img src="img/Glass-窄版-和风.jpeg" alt="Glass Weather Card，窄版和风天气" width="240"></a> | <a href="img/Glass-宽版-深色.jpeg"><img src="img/Glass-宽版-深色.jpeg" alt="Glass Weather Card，宽版深色" width="240"></a> |
 
 ## ✨ 核心特性
 
